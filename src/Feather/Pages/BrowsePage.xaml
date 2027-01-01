@@ -1,0 +1,62 @@
+<UserControl x:Class="Feather.Pages.BrowsePage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Feather.Controls" xmlns:app="clr-namespace:Feather" xmlns:pages="clr-namespace:Feather.Pages">
+    <UserControl.Resources>
+        <DataTemplate x:Key="Pick"><pages:PickCard/></DataTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <DockPanel Margin="28,10,24,10" LastChildFill="True">
+            <ui:SegmentBar x:Name="Sites" DockPanel.Dock="Left" SelectionChanged="SiteChosen" DisplayMemberPath="Name" AutomationProperties.Name="Site"/>
+            <DockPanel x:Name="Bar" Visibility="Collapsed" Margin="8,0,0,0">
+                <Button x:Name="Back" Style="{StaticResource Glyph}" Content="&#xE72B;" Click="GoBack" ToolTip="Back" AutomationProperties.Name="Back"/>
+                <Button x:Name="Forward" Style="{StaticResource Glyph}" Content="&#xE72A;" Click="GoForward" ToolTip="Forward" AutomationProperties.Name="Forward"/>
+                <Button Style="{StaticResource Glyph}" Content="&#xE72C;" Click="Reload" ToolTip="Reload" AutomationProperties.Name="Reload"/>
+                <Button x:Name="Shield" DockPanel.Dock="Right" Style="{StaticResource Text}" Click="ToggleAds" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" Margin="0,1,7,0"/><TextBlock x:Name="ShieldText"/></StackPanel>
+                </Button>
+                <TextBox x:Name="Address" Margin="6,0" KeyDown="AddressKey" GotKeyboardFocus="AddressFocused" AutomationProperties.Name="Address"/>
+            </DockPanel>
+        </DockPanel>
+        <DockPanel x:Name="SaveBar" Grid.Row="1" Margin="30,0,24,8" Visibility="Collapsed">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <TextBlock Text="{Binding DownloadFolder, StringFormat='Saves to {0}'}" Style="{StaticResource Quiet}" FontSize="13" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="360" ToolTip="{Binding DownloadFolder}"/>
+                <Button Content="Change" Style="{StaticResource Small}" Click="ChooseDownloads" VerticalAlignment="Center" Margin="4,0,0,0"/>
+            </StackPanel>
+            <CheckBox Style="{StaticResource Switch}" FontSize="13" IsChecked="{Binding OrganisesDownloads}" Content="Add downloads to my library, then delete the download"/>
+        </DockPanel>
+        <ui:Meter x:Name="Loading" Grid.Row="1" VerticalAlignment="Bottom" Height="3" Track="Transparent" Opacity="0"/>
+
+        <ScrollViewer x:Name="Picks" Grid.Row="2" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="28,2,12,0">
+            <StackPanel Margin="0,0,16,28">
+                <DockPanel Margin="0,0,0,10">
+                    <Button DockPanel.Dock="Right" Content="Show others" Click="Refresh" VerticalAlignment="Center" ToolTip="Picks a new set now. It also changes by itself every day."/>
+                    <StackPanel>
+                        <TextBlock Text="Worth having" Style="{StaticResource Heading}"/>
+                        <TextBlock Style="{StaticResource Quiet}" Text="Free add-ons that FS2024 guides name most, and well-liked open source ones."/>
+                    </StackPanel>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Essentials}" ItemTemplate="{StaticResource Pick}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Tiles Least="230" Ratio="0" Below="258" Gap="12"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                </ItemsControl>
+
+                <TextBlock Text="Hot on the mod sites" Style="{StaticResource Heading}" Margin="0,22,0,0"/>
+                <TextBlock Style="{StaticResource Quiet}" Text="flightsim.to's own live lists. Press download on any mod and Feather does the rest."/>
+                <WrapPanel Margin="0,8,0,0">
+                    <Button Content="Trending this week" Tag="https://flightsim.to/trending" Click="OpenList" Margin="0,0,8,0"/>
+                    <Button x:Name="TopMonth" Content="Top this month" Click="OpenList" Margin="0,0,8,0"/>
+                    <Button Content="Most starred" Tag="https://flightsim.to/starred" Click="OpenList" Margin="0,0,8,0"/>
+                </WrapPanel>
+
+                <TextBlock Text="Active on GitHub today" Style="{StaticResource Heading}" Margin="0,22,0,0"/>
+                <TextBlock Style="{StaticResource Quiet}" Text="A different mix each day from GitHub's public list. Feather hasn't tested these, so read a project's page first."/>
+                <ui:Meter Value="-1" Height="3" Width="180" HorizontalAlignment="Left" Margin="0,14,0,0" Visibility="{Binding LoadingPicks, Converter={StaticResource Show}}"/>
+                <TextBlock Text="{Binding PicksProblem}" Foreground="{DynamicResource Caution}" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="{Binding PicksProblem, Converter={StaticResource Any}}"/>
+                <ItemsControl ItemsSource="{Binding LivePicks}" ItemTemplate="{StaticResource Pick}" Focusable="False" Margin="0,10,0,0">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Tiles Least="230" Ratio="0" Below="258" Gap="12"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid x:Name="Web" Grid.Row="2" Background="{DynamicResource Panel}" Visibility="Collapsed"/>
+        <TextBlock x:Name="Message" Grid.Row="2" Style="{StaticResource Quiet}" HorizontalAlignment="Center" VerticalAlignment="Center" Width="420" TextAlignment="Center"/>
+    </Grid>
+</UserControl>

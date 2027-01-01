@@ -1,0 +1,270 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Feather.Controls;
+using Feather.Core;
+using Microsoft.Win32;
+
+namespace Feather.Pages;
+
+public partial class NoSim : UserControl
+{
+    public NoSim() => InitializeComponent();
+    private void Again(object sender, RoutedEventArgs e) => _ = App.Model.LookAgain();
+    private void Find(object sender, RoutedEventArgs e) => Options.ChooseConfig(this);
+}
+
+/// <summary>Home: what you're about to fly with, what needs doing first, and the flight itself.</summary>
+public partial class FlyPage : UserControl
+{
+    private static readonly ResourceDictionary White = new() { Source = new Uri("/Feather;component/Theme/Night.xaml", UriKind.Relative) };
+    private readonly AppModel _model = App.Model;
+
+    public FlyPage()
+    {
+        InitializeComponent();
+        SizeChanged += (_, _) => Banner.Height = Math.Clamp(ActualHeight * 0.42, 210, 440);
+        _model.PropertyChanged += (_, e) => { if (e.PropertyName is "" or nameof(AppModel.Hero)) Dress(); };
+        App.LookChanged += Dress;
+        Dress();
+    }
+
+    /// <summary>On a picture the words are white in both looks. Without one they follow the page.</summary>
+    private void Dress()
+    {
+        var onPicture = _model.Hero is not null && !App.IsContrast;
+        Art.Visibility = App.IsContrast ? Visibility.Hidden : Visibility.Visible;
+        Shade.Visibility = onPicture ? Visibility.Visible : Visibility.Hidden;
+        if (onPicture == Words.Resources.MergedDictionaries.Contains(White)) return;
+        if (onPicture) Words.Resources.MergedDictionaries.Add(White);
+        else Words.Resources.MergedDictionaries.Clear();
+        Art.To(OpacityProperty, 1, 400, 0);
+    }
+
+    private static T? Of<T>(object sender) where T : class => ((FrameworkElement)sender).DataContext as T;
+
+    private void OpenTile(object sender, RoutedEventArgs e)
+    {
+        if (Of<PresetTile>(sender) is { } tile) _model.OpenTile(tile);
+    }
+
+    private void EditPreset(object sender, RoutedEventArgs e)
+    {
+        if (Of<PresetTile>(sender)?.Preset is { } preset) _ = _model.EditPreset(preset);
+    }
+
+    private void OpenCheck(object sender, RoutedEventArgs e)
+    {
+        if (Of<CheckRow>(sender) is not { } check) return;
+        if (check.Screen == Screen.Library && !check.IsDone) (_model.Kind, _model.Filter) = (_model.Kinds[0], _model.Filters[^1]);
+        _model.Screen = check.Screen;
+    }
+
+    private void Go(object sender, RoutedEventArgs e) => _ = _model.NeedsReady ? _model.GetReady() : _model.Fly();
+
+    private void OtherWays(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = MoreWays, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        void Add(string text, Func<Task> run)
+        {
+            var item = new MenuItem { Header = text };
+            item.Click += (_, _) => _ = run();
+            menu.Items.Add(item);
+        }
+        if (_model.NeedsReady) Add("Fly as it is now", () => _model.Fly());
+        Add("Fly once without mods", _model.FlyWithoutMods);
+        if (_model.ActivePreset is { } preset) Add("Change this preset", () => _model.EditPreset(preset));
+        menu.IsOpen = true;
+    }
+
+    private void Answer(object sender, RoutedEventArgs e) => _ = ((Act)((Button)sender).Tag).Run();
+    private void Measure(object sender, RoutedEventArgs e) => _ = _model.Measure();
+    private void OpenStarters(object sender, RoutedEventArgs e) => _model.Screen = Screen.Browse;
+    private void GetPlan(object sender, RoutedEventArgs e) => _ = _model.GetPlan();
+    private void PlanKey(object sender, System.Windows.Input.KeyEventArgs e) { if (e.Key == System.Windows.Input.Key.Enter) _ = _model.GetPlan(); }
+    private void ForgetPlan(object sender, RoutedEventArgs e) => _model.ForgetPlan();
+
+    private void OpenCrash(object sender, RoutedEventArgs e)
+    {
+        if (Of<FlightRow>(sender) is { } flight) _ = _model.ShowCrash(flight.Session);
+    }
+
+    private void OpenShot(object sender, RoutedEventArgs e)
+    {
+        if (Of<ShotRow>(sender) is { } shot) _model.OpenShot(shot);
+    }
+}
+
+public partial class LibraryPage : UserControl
+{
+    private double DetailWidth => ActualWidth < 1100 ? 310 : 356;
+    private readonly AppModel _model = App.Model;
+    private bool _isOpen;
+    private AddonRow? _shown;
+
+    public LibraryPage()
+    {
+        InitializeComponent();
+        _model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is "" or nameof(AppModel.Selected) or nameof(AppModel.IsChoosing)) ShowDetail();
+        };
+        SizeChanged += (_, _) => { if (_isOpen) DetailColumn.Width = new GridLength(DetailWidth); };
+        PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape && IsPicking) { StopPicking(); e.Handled = true; } };
+    }
+
+    public void FocusSearch() => Dispatcher.BeginInvoke(() => { Find.Focus(); Find.SelectAll(); });
+
+    // --- Several mods at once ---
+
+    public bool IsPicking => Items.SelectionMode == SelectionMode.Multiple;
+
+    private void Picked(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.OriginalSource == Items) _model.Choose([.. Items.SelectedItems.Cast<AddonRow>()]);
+    }
+
+    private void TogglePicking(object sender, RoutedEventArgs e)
+    {
+        if (IsPicking) { StopPicking(); return; }
+        Items.SelectionMode = SelectionMode.Multiple;
+        PickButton.Content = "Done";
+    }
+
+    private void StopPicking()
+    {
+        Items.SelectionMode = SelectionMode.Extended;
+        Items.UnselectAll();
+        PickButton.Content = "Select";
+    }
+
+    private void ClearChoice(object sender, RoutedEventArgs e) => StopPicking();
+    private void PickAll(object sender, RoutedEventArgs e) => Items.SelectAll();
+    private void ChosenOn(object sender, RoutedEventArgs e) => _ = _model.SwitchChosen(true);
+    private void ChosenOff(object sender, RoutedEventArgs e) => _ = _model.SwitchChosen(false);
+    private void RemoveChosen(object sender, RoutedEventArgs e) => _ = _model.RemoveChosen();
+
+    private void Menu(object sender, IEnumerable<(string Text, Action Run)> choices)
+    {
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var (text, run) in choices)
+        {
+            var item = new MenuItem { Header = text.Replace("_", "__") };
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void ChosenPreset(object sender, RoutedEventArgs e) => Menu(sender, _model.Presets.Select(p => (p.Name, (Action)(() => _model.AddChosenTo(p)))));
+    private void ChosenKind(object sender, RoutedEventArgs e) => Menu(sender, ModSheet.Kinds.Select(k => (k.Name, (Action)(() => _ = _model.MoveChosen(k.Kind)))));
+
+    private void ShowDetail()
+    {
+        var (row, several) = (_model.Selected, _model.IsChoosing);
+        Detail.Visibility = several ? Visibility.Collapsed : Visibility.Visible;
+        Several.Visibility = several ? Visibility.Visible : Visibility.Collapsed;
+        var open = several || row is not null;
+        if (open != _isOpen)
+        {
+            _isOpen = open;
+            DetailColumn.Width = new GridLength(open ? DetailWidth : 0);
+            if (open) DetailSlide.To(TranslateTransform.XProperty, 0, 260, 40);
+        }
+        if (row == _shown) return;
+        _shown = row;
+        if (row is null || several) return;
+        Detail.ScrollToTop();
+        Detail.To(OpacityProperty, 1, 200, 0);
+        // The grid just got narrower, so keep the chosen picture in sight.
+        Dispatcher.BeginInvoke(() => Items.ScrollIntoView(row), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private async void InstallFile(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Install mods", Filter = "Mod archives|*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz", Multiselect = true };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        foreach (var file in dialog.FileNames) await _model.Install(file);
+    }
+
+    private void GetMods(object sender, RoutedEventArgs e) => _model.Screen = Screen.Browse;
+
+    private void ChangePicture(object sender, RoutedEventArgs e)
+    {
+        if (_model.Selected is not { } row) return;
+        var dialog = new OpenFileDialog { Title = $"Choose a picture for {row.Title}", Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.webp" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) _ = _model.SetPicture(row, dialog.FileName);
+    }
+
+    private void With(Action<AddonRow> act)
+    {
+        if (_model.Selected is { } row) act(row);
+    }
+
+    private void ResetPicture(object sender, RoutedEventArgs e) => With(r => _ = _model.SetPicture(r, null));
+    private void CheckUpdates(object sender, RoutedEventArgs e) => _ = _model.CheckUpdates(tell: true);
+    private void UpdateAll(object sender, RoutedEventArgs e) => _ = _model.UpdateAll();
+    private void Favourite(object sender, RoutedEventArgs e) => With(r => r.IsFavourite = !r.IsFavourite);
+    private void Update(object sender, RoutedEventArgs e) => With(r => _ = _model.UpdateMod(r));
+    private void RollBack(object sender, RoutedEventArgs e) => With(r => _ = _model.RollBack(r));
+    private void Configure(object sender, RoutedEventArgs e) => With(r => _ = _model.Configure(r));
+    private void OpenPage(object sender, RoutedEventArgs e) => With(r => { if (r.Page is { } page) _model.OpenPage(page); });
+    private void OpenLivery(object sender, RoutedEventArgs e) { if (((FrameworkElement)sender).DataContext is AddonRow livery) _model.Selected = livery; }
+    private void LookFor(object sender, RoutedEventArgs e) => With(r => { if (r.Lacks is { } package) _model.LookFor(package); });
+    private void Fix(object sender, RoutedEventArgs e) => _ = _model.FixAddons();
+    private void Check(object sender, RoutedEventArgs e) => With(r => _ = _model.Check(r));
+    private void Reveal(object sender, RoutedEventArgs e) => With(r => _model.Reveal(r.Addon.Path));
+    private void Remove(object sender, RoutedEventArgs e) => With(r => _ = _model.Remove(r));
+}
+
+/// <summary>One recommended mod or tool.</summary>
+public partial class PickCard : UserControl
+{
+    public PickCard() => InitializeComponent();
+    private void Install(object sender, RoutedEventArgs e) { if (DataContext is PickRow row) _ = App.Model.InstallPick(row); }
+    private void Open(object sender, RoutedEventArgs e) { if (DataContext is PickRow row) App.Model.OpenPage(row.Pick.Page); }
+}
+
+public partial class TunePage : UserControl
+{
+    public TunePage() => InitializeComponent();
+    private void Apply(object sender, RoutedEventArgs e) => _ = App.Model.ApplyTuning();
+    private void Restore(object sender, RoutedEventArgs e) => _ = App.Model.RestoreBackup();
+    private void Measure(object sender, RoutedEventArgs e) => _ = App.Model.Measure();
+    private void OpenWindows(object sender, RoutedEventArgs e) => Tools.Open(App.Model.Hardware.GameMode ? "ms-settings:display-advancedgraphics" : "ms-settings:gaming-gamemode");
+}
+
+public partial class CleanPage : UserControl
+{
+    public CleanPage() => InitializeComponent();
+    private void CleanClicked(object sender, RoutedEventArgs e) => _ = App.Model.Clean();
+}
+
+public partial class ToolsPage : UserControl
+{
+    public ToolsPage() => InitializeComponent();
+    private void Retry(object sender, RoutedEventArgs e) => _ = App.Model.LoadTools();
+
+    private void Use(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ToolRow row) _ = App.Model.UseTool(row);
+    }
+
+    private void Remove(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ToolRow row) _ = App.Model.RemoveTool(row);
+    }
+
+    private void Add(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Choose a program", Filter = "Programs|*.exe", InitialDirectory = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles) };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) _ = App.Model.AddTool(dialog.FileName);
+    }
+
+    private void OpenPage(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is ToolRow row) Tools.Open(row.Tool.Page);
+    }
+
+    private void OpenAutoFps(object sender, RoutedEventArgs e) => Tools.Open("https://github.com/ResetXPDR/MSFS_AutoFPS");
+}

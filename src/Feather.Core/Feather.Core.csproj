@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Part of the .NET desktop runtime that Feather already needs. Used to read Windows' log of crashes. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <InternalsVisibleTo Include="Feather.Tests" />
+  </ItemGroup>
+</Project>

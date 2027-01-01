@@ -1,0 +1,35 @@
+<UserControl x:Class="Feather.Pages.Options" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Feather.Controls" xmlns:app="clr-namespace:Feather">
+    <!-- One list for the first start and for Settings. Each row already holds the automatic choice. -->
+    <StackPanel>
+        <ui:SegmentBar x:Name="Groups" HorizontalAlignment="Left" Margin="0,0,0,6" SelectionChanged="GroupChosen" AutomationProperties.Name="Settings">
+            <ListBoxItem Content="Flying"/><ListBoxItem Content="Mods"/><ListBoxItem Content="Feather"/>
+        </ui:SegmentBar>
+        <StackPanel x:Name="Flying">
+            <ui:OptionRow Title="Flight Simulator" Text="{Binding SimLine}"><Button Content="Choose" Click="Config" ToolTip="Pick UserCfg.opt yourself, for installs in an unusual place"/></ui:OptionRow>
+            <ui:OptionRow Title="Quick start" Text="Skips the sim's logos and intro video"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding QuickStart}" AutomationProperties.Name="Quick start"/></ui:OptionRow>
+            <ui:OptionRow Title="Graphics" Text="{Binding Hardware.Gpu, StringFormat='What to aim for on your {0}'}"><ui:SegmentBar SelectedIndex="{Binding GraphicsIndex}" AutomationProperties.Name="Graphics"><ListBoxItem Content="Smoother"/><ListBoxItem Content="Balanced"/><ListBoxItem Content="Sharper"/><ListBoxItem Content="Keep mine"/></ui:SegmentBar></ui:OptionRow>
+            <ui:OptionRow Title="Count frames while flying" Text="Shows whether a graphics change helped. Feather only reads from the sim." Extra="True"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding WatchesFrames}" AutomationProperties.Name="Count frames while flying"/></ui:OptionRow>
+        </StackPanel>
+        <StackPanel x:Name="Mods">
+            <ui:OptionRow Title="Feather folder" Text="{Binding LibraryPath}"><Button Content="Change" Click="Library" ToolTip="Mods live here and are linked into the sim when they're on"/></ui:OptionRow>
+            <ui:OptionRow Title="Sort into folders" Text="Aircraft, Airports, Scenery, Liveries, Extras and Tools" Extra="True">
+                <StackPanel Orientation="Horizontal"><Button x:Name="SortButton" Content="Sort now" Style="{StaticResource Small}" Click="SortNow" Margin="0,0,10,0" ToolTip="Moves mods already in the Feather folder into the folder for their kind"/><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding SortsMods}" AutomationProperties.Name="Sort into folders"/></StackPanel>
+            </ui:OptionRow>
+            <ui:OptionRow Title="Downloads" Text="{Binding DownloadFolder}"><Button Content="Change" Click="Downloads"/></ui:OptionRow>
+            <ui:OptionRow Title="Add downloads by themselves" Text="Files a finished download in the Feather folder, then deletes the download"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding OrganisesDownloads}" AutomationProperties.Name="Add downloads by themselves"/></ui:OptionRow>
+            <ui:OptionRow Title="Check for newer versions" Text="For mods from GitHub, each time Feather starts"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ChecksUpdates}" AutomationProperties.Name="Check for newer versions"/></ui:OptionRow>
+            <ui:OptionRow Title="Keep the version before an update" Text="So you can go back. Clean up can remove them again." Extra="True"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding KeepsPrevious}" AutomationProperties.Name="Keep the version before an update"/></ui:OptionRow>
+            <ui:OptionRow Title="Block ads in Get mods" Text="Mod sites run on ads, so you can also allow them site by site"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding BlocksAds}" AutomationProperties.Name="Block ads in Get mods"/></ui:OptionRow>
+        </StackPanel>
+        <StackPanel x:Name="Itself">
+            <ui:OptionRow Title="Stay by the clock" Text="Closing the window keeps Feather running, so your tools follow the sim"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding RunsInBackground}" AutomationProperties.Name="Stay by the clock"/></ui:OptionRow>
+            <ui:OptionRow Title="Start with Windows" Text="Waits by the clock without opening a window"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding StartsWithWindows}" AutomationProperties.Name="Start with Windows"/></ui:OptionRow>
+            <ui:OptionRow Title="Look" Text="Light or dark" Extra="True"><ui:SegmentBar SelectedIndex="{Binding LookIndex}" AutomationProperties.Name="Look"><ListBoxItem Content="Like Windows"/><ListBoxItem Content="Light"/><ListBoxItem Content="Dark"/></ui:SegmentBar></ui:OptionRow>
+            <ui:OptionRow Title="Text size" Text="Makes everything in Feather larger" Extra="True"><ui:SegmentBar SelectedIndex="{Binding TextSizeIndex}" AutomationProperties.Name="Text size"><ListBoxItem Content="Like Windows"/><ListBoxItem Content="Normal"/><ListBoxItem Content="Large"/><ListBoxItem Content="Larger"/></ui:SegmentBar></ui:OptionRow>
+            <ui:OptionRow Title="Backup" Text="Presets, names, notes, pictures, graphics and settings in one file" Extra="True">
+                <StackPanel Orientation="Horizontal"><Button Content="Restore" Style="{StaticResource Small}" Click="RestoreBackup" Margin="0,0,6,0"/><Button Content="Save a backup" Click="SaveBackup"/></StackPanel>
+            </ui:OptionRow>
+            <ui:OptionRow x:Name="SelfRow" Title="Newer versions of Feather" Text="{Binding SelfLine}" Extra="True"><Button Content="Update" Click="UpdateSelf" Visibility="{Binding NewFeather, Converter={StaticResource Any}}"/></ui:OptionRow>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

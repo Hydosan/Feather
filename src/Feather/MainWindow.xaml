@@ -1,0 +1,359 @@
+<Window x:Class="Feather.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:Feather"
+        xmlns:ui="clr-namespace:Feather.Controls"
+        xmlns:pages="clr-namespace:Feather.Pages"
+        xmlns:core="clr-namespace:Feather.Core;assembly=Feather.Core"
+        Title="Feather" Width="1320" Height="860" MinWidth="1040" MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True" AllowDrop="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome x:Name="Chrome" CaptionHeight="48" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="Caption" TargetType="Button" BasedOn="{StaticResource Glyph}">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+        </Style>
+
+        <DataTemplate DataType="{x:Type app:ConfirmSheet}">
+            <StackPanel Width="460">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+                <TextBlock Text="{Binding Text}" Style="{StaticResource Quiet}" Margin="0,6,0,18"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="{Binding No}" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="{Binding Yes}" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:PresetSheet}">
+            <StackPanel Width="580">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=220}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,12,-16,0">
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Tag="Name, such as Airliners or Bush flying" MaxLength="40" Loaded="FocusText" AutomationProperties.Name="Preset name"/>
+                        <TextBlock Text="Mods" Style="{StaticResource Strong}" Margin="0,16,0,0"/>
+                        <TextBlock Text="{Binding ModsText}" Style="{StaticResource Quiet}"/>
+                        <CheckBox Style="{StaticResource Switch}" Content="{Binding TakeMods}" IsChecked="{Binding TakesMods}" Margin="0,6,0,0" Visibility="{Binding CanTakeMods, Converter={StaticResource Show}}"/>
+                        <StackPanel Visibility="{Binding HasSim, Converter={StaticResource Show}}">
+                            <TextBlock Text="Graphics" Style="{StaticResource Strong}" Margin="0,16,0,6"/>
+                            <ui:SegmentBar SelectedIndex="{Binding GraphicsIndex}" HorizontalAlignment="Left" AutomationProperties.Name="Graphics">
+                                <ListBoxItem Content="Leave alone"/><ListBoxItem Content="Smoother"/><ListBoxItem Content="Balanced"/><ListBoxItem Content="Sharper"/><ListBoxItem Content="Exactly mine"/>
+                            </ui:SegmentBar>
+                            <TextBlock Text="{Binding GraphicsText}" Style="{StaticResource Quiet}" Margin="0,6,0,0"/>
+                            <CheckBox Style="{StaticResource Switch}" Content="Save my settings again as they are now" IsChecked="{Binding TakesGraphics}" Margin="0,6,0,0" Visibility="{Binding CanTakeGraphics, Converter={StaticResource Show}}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Tools.Count, Converter={StaticResource Any}}">
+                            <TextBlock Text="Opens with the sim" Style="{StaticResource Strong}" Margin="0,16,0,2"/>
+                            <ItemsControl ItemsSource="{Binding Tools}" Focusable="False">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding Chosen}" Margin="0,6,22,0"/></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+                <DockPanel Margin="0,20,0,0" LastChildFill="False">
+                    <StackPanel Orientation="Horizontal" Margin="-11,0,0,0" Visibility="{Binding IsOld, Converter={StaticResource Show}}">
+                        <Button Content="Delete" Style="{StaticResource Text}" Click="DeletePreset"/>
+                        <Button Content="Put a shortcut on my desktop" Style="{StaticResource Text}" Click="PresetShortcut" ToolTip="Starts the sim with this preset, without opening Feather first"/>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="Cancel" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                        <Button Content="Save preset" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:CrashSheet}">
+            <StackPanel Width="560">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+                <TextBlock Text="{Binding Blamed}" Style="{StaticResource Quiet}" Margin="0,6,0,0"/>
+                <StackPanel Visibility="{Binding Changes.Count, Converter={StaticResource Any}}">
+                    <TextBlock Text="Changed since your last good flight" Style="{StaticResource Strong}" Margin="0,16,0,4"/>
+                    <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <ItemsControl ItemsSource="{Binding Changes}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,5,14,5">
+                                        <ui:AddonArt Picture="{Binding Row.Picture}" Radius="7" Width="64" Height="38" Margin="0,0,12,0"/>
+                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Row.IsOn, Mode=TwoWay}" IsEnabled="{Binding Row.CanSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Row.Title}"/>
+                                        <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Row.Title}" Style="{StaticResource Strong}" FontSize="14"/><TextBlock Text="{Binding What}" Style="{StaticResource Quiet}" FontSize="13" LineHeight="18"/></StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+                <TextBlock Text="No mod has changed since a flight that Feather saw end well." Style="{StaticResource Body}" Margin="0,14,0,0" Visibility="{Binding HasNoChanges, Converter={StaticResource Show}}"/>
+                <TextBlock Text="{Binding HuntText}" Style="{StaticResource Body}" Margin="0,14,0,0"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                    <Button Content="Close" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Find the cause" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True" Visibility="{Binding CanHunt, Converter={StaticResource Show}}"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:UpdateSheet}">
+            <StackPanel Width="600">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=240}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,8,-16,0">
+                    <ItemsControl ItemsSource="{Binding Items}" Focusable="False" Margin="0,0,16,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,10">
+                                    <CheckBox IsChecked="{Binding Chosen}" VerticalAlignment="Top" AutomationProperties.Name="{Binding Title}"/>
+                                    <ui:AddonArt Picture="{Binding Row.Picture}" Radius="8" Width="96" Height="56" Margin="2,0,14,0" VerticalAlignment="Top"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}"/>
+                                        <TextBlock Text="{Binding From}" Style="{StaticResource Quiet}" FontSize="13" LineHeight="18"/>
+                                        <TextBlock Text="{Binding News}" Style="{StaticResource Body}" FontSize="13" LineHeight="19" Margin="0,6,0,0" MaxHeight="152" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                    <Button Content="Not now" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Update the ticked ones" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:RestoreSheet}">
+            <StackPanel Width="520">
+                <TextBlock Text="Restore this backup" Style="{StaticResource Heading}"/>
+                <TextBlock Text="{Binding Text}" Style="{StaticResource Quiet}" Margin="0,6,0,0"/>
+                <TextBlock Text="{Binding Holds}" Style="{StaticResource Body}" Margin="0,12,0,0"/>
+                <CheckBox Style="{StaticResource Switch}" Content="Use its graphics settings too" IsChecked="{Binding UsesGraphics}" Margin="0,14,0,0" Visibility="{Binding HasGraphics, Converter={StaticResource Show}}"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                    <Button Content="Cancel" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Restore" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:MissingSheet}">
+            <StackPanel Width="520">
+                <TextBlock Text="Mods to get again" Style="{StaticResource Heading}"/>
+                <TextBlock Text="These were on your other PC. Once installed, they're back in their presets by themselves." Style="{StaticResource Quiet}" Margin="0,6,0,10"/>
+                <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate><DockPanel Margin="0,3,14,3"><Button DockPanel.Dock="Right" Content="Find it" Style="{StaticResource Small}" Click="FindMissing"/><TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Button Content="Close" Style="{StaticResource Primary}" Click="SheetNo" HorizontalAlignment="Right" Margin="0,18,0,0" IsCancel="True" IsDefault="True"/>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:PickSheet}">
+            <StackPanel Width="540">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+                <TextBlock Text="Some downloads hold several versions of one mod. Pick the ones you want." Style="{StaticResource Quiet}" Margin="0,6,0,12"/>
+                <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding Chosen}" Margin="4,8">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}"/>
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Quiet}"/>
+                                    </StackPanel>
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                    <Button Content="Cancel" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Install" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:BackupsSheet}">
+            <StackPanel Width="460">
+                <TextBlock Text="Restore a backup" Style="{StaticResource Heading}"/>
+                <TextBlock Text="Feather saves a copy of your sim settings before every change it makes." Style="{StaticResource Quiet}" Margin="0,6,0,12"/>
+                <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Chosen}" Style="{StaticResource Rows}" MaxHeight="280">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate><TextBlock Text="{Binding At, StringFormat='d MMMM yyyy, HH:mm:ss'}"/></DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                    <Button Content="Cancel" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Restore" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:SettingsSheet}">
+            <StackPanel Width="680" DataContext="{Binding Model}">
+                <TextBlock Text="Settings" Style="{StaticResource Heading}" Margin="0,0,0,12"/>
+                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=230}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-16,0"><pages:Options Margin="0,0,16,0"/></ScrollViewer>
+                <DockPanel Margin="0,16,0,0">
+                    <Button DockPanel.Dock="Right" Content="Done" Style="{StaticResource Primary}" Click="SheetYes" VerticalAlignment="Center" IsDefault="True" IsCancel="True"/>
+                    <TextBlock Text="{Binding VersionLine}" Style="{StaticResource Quiet}" FontSize="12.5" VerticalAlignment="Center"/>
+                </DockPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:WelcomeSheet}">
+            <StackPanel Width="680" DataContext="{Binding Model}">
+                <TextBlock Text="Set up Feather" Style="{StaticResource Heading}"/>
+                <TextBlock Text="These fit your PC already. Change what you like, or skip this. It's all in Settings too." Style="{StaticResource Quiet}" Margin="0,2,0,8"/>
+                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=250}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-16,0"><pages:Options IsFirst="True" Margin="0,0,16,0"/></ScrollViewer>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                    <Button Content="Skip" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Make my folders and start" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type app:ModSheet}">
+            <StackPanel Width="560">
+                <TextBlock Text="{Binding Row.Title}" Style="{StaticResource Heading}"/>
+                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=220}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,12,-16,0">
+                    <StackPanel Margin="0,0,16,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Name in Feather" Style="{StaticResource Quiet}" FontSize="13" Margin="0,0,0,4"/>
+                                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding OwnTitle}" MaxLength="80" AutomationProperties.Name="Name in Feather"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Category" Style="{StaticResource Quiet}" FontSize="13" Margin="0,0,0,4"/>
+                                <ComboBox ItemsSource="{Binding AllKinds}" SelectedItem="{Binding Kind}" DisplayMemberPath="Name" AutomationProperties.Name="Category"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="Notes" Style="{StaticResource Quiet}" FontSize="13" Margin="0,12,0,4"/>
+                        <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Tag="Anything worth remembering about this mod" MaxLength="600" AutomationProperties.Name="Notes"/>
+                        <TextBlock Text="Its page on the web" Style="{StaticResource Quiet}" FontSize="13" Margin="0,12,0,4"/>
+                        <TextBox Text="{Binding Page, UpdateSourceTrigger=PropertyChanged}" Tag="https://github.com/… lets Feather check for newer versions" AutomationProperties.Name="Its page on the web"/>
+                        <CheckBox Style="{StaticResource Switch}" Content="Check this mod for newer versions" IsChecked="{Binding ChecksUpdates}" Margin="0,12,0,0"/>
+                        <StackPanel Visibility="{Binding Presets.Count, Converter={StaticResource Any}}">
+                            <TextBlock Text="On in these presets" Style="{StaticResource Strong}" Margin="0,16,0,2"/>
+                            <ItemsControl ItemsSource="{Binding Presets}" Focusable="False">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding Chosen}" Margin="0,5,22,0"/></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding Files.Count, Converter={StaticResource Any}}">
+                            <TextBlock Text="Its own settings files" Style="{StaticResource Strong}" Margin="0,16,0,0"/>
+                            <TextBlock Text="Open one in Notepad to change how the mod works. Feather keeps a copy of the original beside your settings." Style="{StaticResource Quiet}" FontSize="13"/>
+                            <ItemsControl ItemsSource="{Binding Files}" Focusable="False" Margin="0,4,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,2">
+                                            <Button DockPanel.Dock="Right" Content="Put back" Style="{StaticResource Small}" Click="RestoreFile" ToolTip="Undoes every change to this file" Visibility="{Binding HasCopy, Converter={StaticResource Show}}"/>
+                                            <Button DockPanel.Dock="Right" Content="Open" Style="{StaticResource Small}" Click="OpenFile"/>
+                                            <TextBlock Text="{Binding Name}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                    <Button Content="Cancel" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Save" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+    </Window.Resources>
+
+    <ui:Stage x:Name="Stage">
+        <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+        <!-- The colours of the picture you're looking at, fallen over the window. -->
+        <ui:Wash x:Name="Ambient" Grid.RowSpan="3"/>
+
+        <DockPanel LastChildFill="False">
+            <StackPanel Orientation="Horizontal" Margin="20,0,14,0">
+                <Viewbox Height="22"><Path Data="{StaticResource Feather}" Fill="{DynamicResource Ink}"/></Viewbox>
+                <TextBlock Text="Feather" FontFamily="{StaticResource Large}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="7,0,0,2"/>
+            </StackPanel>
+            <ui:SegmentBar x:Name="Nav" Style="{StaticResource Nav}" SelectionChanged="Navigated" AutomationProperties.Name="Menu">
+                <ListBoxItem Content="Home"/>
+                <ListBoxItem Content="Library"/>
+                <ListBoxItem Content="Get mods"/>
+                <ListBoxItem Content="Studios"/>
+                <ListBoxItem Content="Graphics"/>
+                <ListBoxItem Content="Clean up"/>
+                <ListBoxItem Content="Tools"/>
+            </ui:SegmentBar>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,6,0" VerticalAlignment="Center">
+                <Button Style="{StaticResource Caption}" FontSize="15" Content="&#xE713;" Click="OpenSettings" ToolTip="Settings" AutomationProperties.Name="Settings" Margin="0,0,10,0"/>
+                <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="Minimise" AutomationProperties.Name="Minimise"/>
+                <Button x:Name="MaximiseButton" Style="{StaticResource Caption}" Content="&#xE922;" Click="Maximise" AutomationProperties.Name="Maximise"/>
+                <Button Style="{StaticResource Caption}" Content="&#xE8BB;" Click="CloseWindow" AutomationProperties.Name="Close"/>
+            </StackPanel>
+        </DockPanel>
+
+        <Grid x:Name="Host" Grid.Row="1" ClipToBounds="True">
+            <pages:FlyPage x:Name="Fly"/>
+            <pages:LibraryPage x:Name="Library" Visibility="Collapsed"/>
+            <pages:BrowsePage x:Name="Browse" Visibility="Collapsed"/>
+            <pages:StudiosPage x:Name="Studios" Visibility="Collapsed"/>
+            <pages:TunePage x:Name="Tune" Visibility="Collapsed"/>
+            <pages:CleanPage x:Name="Clean" Visibility="Collapsed"/>
+            <pages:ToolsPage x:Name="Tools" Visibility="Collapsed"/>
+        </Grid>
+
+        <!-- Downloads and messages. It pushes the page up instead of covering it, so it also works beside the browser. -->
+        <Border x:Name="Strip" Grid.Row="2" Height="0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" ClipToBounds="True" Panel.ZIndex="1">
+            <ItemsControl ItemsSource="{Binding Jobs}" VerticalAlignment="Top" AutomationProperties.LiveSetting="Polite">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Height="50" Margin="28,0,14,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ui:Meter Width="120" Value="{Binding Progress}" Margin="0,0,16,0" VerticalAlignment="Center" Visibility="{Binding IsRunning, Converter={StaticResource Show}}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Text}" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFailed}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Caution}"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Button Grid.Column="2" Content="{Binding ActionLabel}" Click="JobAction" Margin="12,0,0,0" VerticalAlignment="Center" Visibility="{Binding ActionLabel, Converter={StaticResource Any}}"/>
+                            <Button Grid.Column="3" Style="{StaticResource Glyph}" FontSize="12" Content="&#xE8BB;" Click="DismissJob" Margin="8,0,0,0" ToolTip="Dismiss" AutomationProperties.Name="Dismiss" Visibility="{Binding IsRunning, Converter={StaticResource Hide}}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
+        <Grid x:Name="DropHint" Grid.RowSpan="3" Background="{DynamicResource Bg}" Opacity="0" IsHitTestVisible="False">
+            <Rectangle Margin="24" RadiusX="12" RadiusY="12" Stroke="{DynamicResource Ink}" StrokeThickness="2" StrokeDashArray="4 4"/>
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <TextBlock Text="Drop to install" Style="{StaticResource Title}" HorizontalAlignment="Center"/>
+                <TextBlock Text="Zip, 7z and rar files, or a folder" Style="{StaticResource Quiet}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+            </StackPanel>
+        </Grid>
+
+        <Grid x:Name="SheetLayer" Grid.RowSpan="3" Visibility="Collapsed" Opacity="0" KeyboardNavigation.TabNavigation="Cycle">
+            <Border Background="{DynamicResource Bg}" Opacity="0.86" MouseLeftButtonDown="ScrimClicked"/>
+            <Border x:Name="SheetCard" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="16" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border.RenderTransform><TranslateTransform x:Name="SheetSlide"/></Border.RenderTransform>
+                <ContentPresenter x:Name="SheetContent"/>
+            </Border>
+        </Grid>
+    </ui:Stage>
+</Window>

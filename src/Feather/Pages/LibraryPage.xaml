@@ -1,0 +1,153 @@
+<UserControl x:Class="Feather.Pages.LibraryPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Feather.Controls" xmlns:pages="clr-namespace:Feather.Pages" xmlns:app="clr-namespace:Feather">
+    <Grid>
+        <pages:NoSim Visibility="{Binding ShowsLibrary, Converter={StaticResource Hide}}"/>
+        <Grid Margin="28,10,12,0" Visibility="{Binding ShowsLibrary, Converter={StaticResource Show}}">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="DetailColumn" Width="0"/></Grid.ColumnDefinitions>
+
+            <DockPanel Grid.ColumnSpan="2" Margin="0,0,16,10">
+                <Button Style="{StaticResource Glyph}" Content="&#xE895;" Click="CheckUpdates" DockPanel.Dock="Right" Margin="4,0,0,0" ToolTip="Check for newer versions" AutomationProperties.Name="Check for newer versions"/>
+                <Button Content="Install from a file" Style="{StaticResource Primary}" Click="InstallFile" DockPanel.Dock="Right" ToolTip="Or drop a zip, 7z, rar or folder anywhere in this window"/>
+                <Button x:Name="UpdateButton" Content="{Binding UpdateLabel}" Click="UpdateAll" DockPanel.Dock="Right" Margin="0,0,8,0" ToolTip="See what's new, then update them together" Visibility="{Binding UpdateCount, Converter={StaticResource Any}}"/>
+                <Button x:Name="PickButton" Content="Select" Click="TogglePicking" DockPanel.Dock="Right" Margin="0,0,8,0" ToolTip="Choose several mods to change together. Ctrl or Shift and a click works too." Visibility="{Binding HasNoMods, Converter={StaticResource Hide}}"/>
+                <TextBox x:Name="Find" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=120}" Tag="Search your mods" Width="320" HorizontalAlignment="Left" Margin="0,0,16,0" AutomationProperties.Name="Search your mods"/>
+            </DockPanel>
+
+            <DockPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,16,14" Visibility="{Binding HasNoMods, Converter={StaticResource Hide}}">
+                <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Sorts}" SelectedIndex="{Binding SortIndex}" Width="122" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Order"/>
+                <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" DisplayMemberPath="Label" Width="144" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Filter"/>
+                <ui:SegmentBar HorizontalAlignment="Left" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" DisplayMemberPath="Label" AutomationProperties.Name="Category"/>
+            </DockPanel>
+
+            <ListBox x:Name="Items" Grid.Row="2" SelectedItem="{Binding Selected}" SelectionMode="Extended" SelectionChanged="Picked" AutomationProperties.Name="Your mods">
+                <ListBox.Style>
+                    <Style TargetType="ListBox" BasedOn="{StaticResource PictureGrid}">
+                        <Setter Property="ItemsSource" Value="{Binding AddonView}"/>
+                        <Style.Triggers><DataTrigger Binding="{Binding ShowsBought}" Value="True"><Setter Property="ItemsSource" Value="{Binding Bought}"/></DataTrigger></Style.Triggers>
+                    </Style>
+                </ListBox.Style>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ToolTip="{Binding Title}">
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="50"/></Grid.RowDefinitions>
+                            <ui:AddonArt x:Name="Art" Picture="{Binding Picture}"/>
+                            <Border x:Name="Ring" CornerRadius="12" BorderThickness="3" BorderBrush="{DynamicResource Ink}" Visibility="Collapsed"/>
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Background="{DynamicResource Caution}" CornerRadius="7" Padding="8,2,8,3" Visibility="{Binding HasProblem, Converter={StaticResource Show}}">
+                                <TextBlock Text="{Binding ShortProblem}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Bg}"/>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8">
+                                <Border Background="{DynamicResource Accent}" CornerRadius="7" Padding="8,2,8,3" Visibility="{Binding HasUpdate, Converter={StaticResource Show}}"><TextBlock Text="Update" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource OnAccent}"/></Border>
+                                <Border Background="#B3000000" CornerRadius="7" Padding="5,4" Margin="5,0,0,0" Visibility="{Binding IsFavourite, Converter={StaticResource Show}}"><TextBlock Text="&#xE735;" Style="{StaticResource Icon}" FontSize="12" Foreground="White"/></Border>
+                            </StackPanel>
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Background="#B3000000" CornerRadius="7" Padding="8,2,8,3" Visibility="{Binding Liveries.Count, Converter={StaticResource Any}}"><TextBlock Text="{Binding LiveryCount}" FontSize="12.5" Foreground="White"/></Border>
+                            <DockPanel Grid.Row="1" Margin="2,7,0,0">
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanSwitch}" VerticalAlignment="Top" Margin="12,2,0,0" AutomationProperties.Name="{Binding Title}" Visibility="{Binding IsBought, Converter={StaticResource Hide}}"/>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}" FontSize="14"/>
+                                    <TextBlock Text="{Binding Creator}" FontSize="13" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Grid>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsOn}" Value="False"><Setter TargetName="Art" Property="Opacity" Value="0.5"/></DataTrigger>
+                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/></DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <Grid Grid.Row="2" Grid.Column="1" Margin="20,0,0,0">
+                <Grid.RenderTransform><TranslateTransform x:Name="DetailSlide"/></Grid.RenderTransform>
+
+                <StackPanel x:Name="Several" Margin="0,0,20,0" Visibility="Collapsed">
+                    <TextBlock Text="{Binding ChosenTitle}" Style="{StaticResource Heading}"/>
+                    <TextBlock Text="{Binding ChosenSize}" Style="{StaticResource Quiet}" Margin="0,0,0,12"/>
+                    <UniformGrid Columns="2" Margin="-4,0">
+                        <Button Content="Turn on" Click="ChosenOn" HorizontalContentAlignment="Center" Margin="4" IsEnabled="{Binding HasSim}"/>
+                        <Button Content="Turn off" Click="ChosenOff" HorizontalContentAlignment="Center" Margin="4" IsEnabled="{Binding HasSim}"/>
+                        <Button Content="Move to" Click="ChosenKind" HorizontalContentAlignment="Center" Margin="4"/>
+                        <Button Content="Add to preset" Click="ChosenPreset" HorizontalContentAlignment="Center" Margin="4" IsEnabled="{Binding Presets.Count}"/>
+                        <Button Content="Remove" Click="RemoveChosen" HorizontalContentAlignment="Center" Margin="4"/>
+                        <Button Content="Select all" Click="PickAll" HorizontalContentAlignment="Center" Margin="4"/>
+                    </UniformGrid>
+                    <Button Content="Clear selection" Style="{StaticResource Text}" Click="ClearChoice" HorizontalAlignment="Left" Margin="-11,6,0,0"/>
+                </StackPanel>
+
+                <ScrollViewer x:Name="Detail" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel DataContext="{Binding Selected}" Margin="0,0,20,28">
+                        <Grid Height="186">
+                            <ui:AddonArt Picture="{Binding Picture}" Radius="14"/>
+                            <Button Content="Change picture" FontSize="13" Padding="11,5" Background="#B3000000" Foreground="White" BorderThickness="0" Click="ChangePicture" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12"/>
+                        </Grid>
+                        <DockPanel Margin="0,14,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Glyph}" Content="{Binding Star}" Click="Favourite" VerticalAlignment="Top" Margin="2,-5,-8,0" ToolTip="Favourite" AutomationProperties.Name="Favourite" Visibility="{Binding IsBought, Converter={StaticResource Hide}}"/>
+                            <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanSwitch}" VerticalAlignment="Top" Margin="14,4,0,0" AutomationProperties.Name="On in the sim" Visibility="{Binding IsBought, Converter={StaticResource Hide}}"/>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}" FontSize="18"/>
+                                <TextBlock Text="{Binding Creator}" Style="{StaticResource Quiet}"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <StackPanel Visibility="{Binding HasProblem, Converter={StaticResource Show}}" Margin="0,14,0,0">
+                            <TextBlock Text="{Binding Problem}" Style="{StaticResource Body}" Foreground="{DynamicResource Caution}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="{Binding FixLabel}" Style="{StaticResource Primary}" Click="Fix" Margin="0,0,8,0" Visibility="{Binding CanFix, Converter={StaticResource Show}}"/>
+                                <Button Content="Search for it" Click="LookFor" Visibility="{Binding Lacks, Converter={StaticResource Any}}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Border Background="{DynamicResource Card}" CornerRadius="10" Padding="12,10" Margin="0,12,0,0" Visibility="{Binding HasUpdate, Converter={StaticResource Show}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Update" Style="{StaticResource Primary}" Click="Update" VerticalAlignment="Center"/>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding UpdateText}" Style="{StaticResource Body}"/>
+                                    <TextBlock Text="{Binding Newest.ShortNews}" Style="{StaticResource Quiet}" FontSize="13" LineHeight="18" MaxHeight="90" TextTrimming="CharacterEllipsis" Visibility="{Binding Newest.ShortNews, Converter={StaticResource Any}, FallbackValue=Collapsed}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <TextBlock Text="{Binding Note}" Style="{StaticResource Body}" Margin="0,12,0,0" Visibility="{Binding Note, Converter={StaticResource Any}}"/>
+                        <TextBlock Text="The sim keeps this one up to date. Turn it on or off in the sim's own My Library." Style="{StaticResource Quiet}" Margin="0,12,0,0" Visibility="{Binding IsBought, Converter={StaticResource Show}}"/>
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="84"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="Category" Style="{StaticResource Quiet}"/><TextBlock Grid.Column="1" Text="{Binding Kind}" Style="{StaticResource Body}"/>
+                            <TextBlock Grid.Row="1" Text="Version" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Version}" Style="{StaticResource Body}"/>
+                            <TextBlock Grid.Row="2" Text="Size" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Size}" Style="{StaticResource Body}"/>
+                            <TextBlock Grid.Row="3" Text="Made for" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding MinSim}" Style="{StaticResource Body}"/>
+                            <TextBlock Grid.Row="4" Text="Stored" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Where}" Style="{StaticResource Body}"/>
+                        </Grid>
+                        <StackPanel x:Name="Liveries" Visibility="{Binding Liveries.Count, Converter={StaticResource Any}}" Margin="0,14,0,0">
+                            <TextBlock Text="Liveries" Style="{StaticResource Strong}"/>
+                            <ItemsControl ItemsSource="{Binding Liveries}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,8,0,0">
+                                            <ui:AddonArt Picture="{Binding Picture}" Radius="6" Width="56" Height="32" Margin="0,0,10,0"/>
+                                            <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanSwitch}" VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.Name="{Binding Title}"/>
+                                            <Button Content="{Binding Title}" Style="{StaticResource Small}" Foreground="{DynamicResource Ink}" Padding="0,5" HorizontalContentAlignment="Left" Click="OpenLivery" ToolTip="Open this livery"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding IsBought, Converter={StaticResource Hide}}">
+                            <Button Content="Mod settings" Click="Configure" HorizontalContentAlignment="Center" Margin="0,14,0,0"/>
+                            <UniformGrid Columns="2" Margin="-4,4,-4,0">
+                                <Button Content="Check files" Click="Check" HorizontalContentAlignment="Center" Margin="4"/>
+                                <Button Content="Open folder" Click="Reveal" HorizontalContentAlignment="Center" Margin="4"/>
+                                <Button Content="Open its page" Click="OpenPage" HorizontalContentAlignment="Center" Margin="4" Visibility="{Binding Page, Converter={StaticResource Any}}"/>
+                                <Button x:Name="BackButton" Content="{Binding Previous}" ContentStringFormat="Back to {0}" Click="RollBack" HorizontalContentAlignment="Center" Margin="4" ToolTip="Puts back the version before the last update" Visibility="{Binding Previous, Converter={StaticResource Any}}"/>
+                                <Button Content="Remove" Click="Remove" HorizontalContentAlignment="Center" Margin="4"/>
+                                <Button Content="Reset picture" Click="ResetPicture" HorizontalContentAlignment="Center" Margin="4" Visibility="{Binding HasOwnPicture, Converter={StaticResource Show}}"/>
+                            </UniformGrid>
+                        </StackPanel>
+                        <TextBlock Text="{Binding CheckResult}" Style="{StaticResource Body}" Margin="0,12,0,0" Visibility="{Binding CheckResult, Converter={StaticResource Any}}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+        <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Width="400" Visibility="{Binding NoMatches, Converter={StaticResource Show}}">
+            <Viewbox Height="64"><Path Data="{StaticResource Feather}" Fill="{DynamicResource Mark}"/></Viewbox>
+            <TextBlock Text="{Binding EmptyText}" Style="{StaticResource Quiet}" FontSize="14" LineHeight="21" TextAlignment="Center" Margin="0,12,0,0"/>
+            <Button Content="Get mods" Style="{StaticResource Primary}" Click="GetMods" HorizontalAlignment="Center" Margin="0,14,0,0" Visibility="{Binding HasNoMods, Converter={StaticResource Show}}"/>
+        </StackPanel>
+    </Grid>
+</UserControl>

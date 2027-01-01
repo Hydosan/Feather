@@ -1,0 +1,12 @@
+<UserControl x:Class="Feather.Pages.NoSim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Feather.Controls" xmlns:pages="clr-namespace:Feather.Pages" xmlns:app="clr-namespace:Feather">
+    <StackPanel x:Name="Message" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="820">
+        <Viewbox Height="64" Margin="0,0,0,14"><Path Data="{StaticResource Feather}" Fill="{DynamicResource Ink}"/></Viewbox>
+        <TextBlock Text="Flight Simulator 2024 isn't on this PC" Style="{StaticResource Title}" FontSize="22" TextAlignment="Center"/>
+        <TextBlock Style="{StaticResource Quiet}" FontSize="14" LineHeight="21" Margin="0,6,0,18" Width="440" TextAlignment="Center"
+                   Text="Feather looked for the Steam, Microsoft Store and Xbox app versions. If you just installed it, start the sim once, then look again."/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+            <Button Content="Look again" Style="{StaticResource Primary}" Click="Again"/>
+            <Button Content="Choose UserCfg.opt" Click="Find" Margin="8,0,0,0"/>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

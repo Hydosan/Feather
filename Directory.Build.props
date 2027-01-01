@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Built files name sources from the project's folder, never from the PC they were built on. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/</PathMap>
+  </PropertyGroup>
+</Project>

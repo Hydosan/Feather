@@ -1,0 +1,382 @@
+using System.Buffers.Binary;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using Feather.Core;
+
+internal static class More
+{
+    private static void Package(string folder, string title, string type, string[] files, params string[] needs)
+    {
+        TestSim.WritePackage(folder, title, "Test", "1.0", type, files, 4096);
+        File.WriteAllText(Path.Combine(folder, "manifest.json"), JsonSerializer.Serialize(new
+        {
+            dependencies = needs.Select(n => new { name = n, package_version = "0.1.0" }),
+            content_type = type, title, creator = "Test", package_version = "1.0",
+        }));
+    }
+
+    private static string CrashXml(string program, string module) => $"""
+        <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Application Error"/><EventID>1000</EventID><TimeCreated SystemTime="2026-12-30T18:20:05.1234567Z"/></System>
+        <EventData><Data Name="AppName">{program}</Data><Data Name="AppVersion">1.7.32.0</Data><Data Name="AppTimeStamp">0</Data><Data Name="ModuleName">{module}</Data></EventData></Event>
+        """;
+
+    public static readonly (string Name, Action<Fixture> Run)[] Tests =
+    [
+        ("flights: compares a crash with the last good flight", f =>
+        {
+            var log = new Logbook(f.Env);
+            var start = new DateTime(2026, 12, 1, 18, 0, 0, DateTimeKind.Utc);
+            var good = log.Begin(start, "Airliners", "TLOD 100", new() { ["a"] = "1.0", ["b"] = "1.0", ["c"] = "1.0" });
+            (good.Ending, good.End) = (Ending.Fine, start.AddHours(2));
+            var crash = log.Begin(start.AddDays(1), "Airliners", "TLOD 100", new() { ["a"] = "1.1", ["b"] = "1.0", ["d"] = "3.0" });
+            crash.Ending = Ending.Crashed;
+            log.Save();
+
+            var again = new Logbook(f.Env);
+            again.Load();
+            Check.Equal(2, again.Sessions.Count);
+            Check.Equal(TimeSpan.FromHours(2), again.Sessions[1].Length);
+            Check.Equal("a: Updated from 1.0 to 1.1, d: Turned on since your last good flight", string.Join(", ", again.ChangedSinceGood(again.Sessions[0])!.Select(c => $"{c.Id}: {c.What}")));
+            Check.True(again.ChangedSinceGood(again.Sessions[1]) is null, "nothing came before the first");
+            // The last good flight keeps its mods through a long run of crashes.
+            for (var i = 0; i < 30; i++) again.Begin(start.AddDays(2 + i), null, null, new() { ["a"] = "1.1" }).Ending = Ending.Crashed;
+            again.Save();
+            Check.True(again.Sessions.Single(s => s.Ending == Ending.Fine).Mods is not null);
+            Check.True(again.Sessions.Count(s => s.Mods is not null) < 15);
+            File.WriteAllText(Path.Combine(f.Env.Data, "flights.json"), "[ nope");
+            again.Load();
+            Check.Equal(0, again.Sessions.Count);
+        }),
+        ("flights: reads Windows' note of a crash", _ =>
+        {
+            var crash = Crashes.Read(CrashXml(Crashes.SimProgram, "nvwgf2umx.dll"), Crashes.SimProgram)!;
+            Check.Equal(("nvwgf2umx.dll", false, new DateTime(2026, 12, 30, 18, 20, 5)), (crash.Module, crash.Hung, crash.At.AddTicks(-(crash.At.Ticks % TimeSpan.TicksPerSecond))));
+            Check.True(Crashes.Read(CrashXml("explorer.exe", "x.dll"), Crashes.SimProgram) is null);
+            // The real log on this PC opens and can be searched.
+            Crashes.Find("no-such-program.exe", DateTime.UtcNow.AddDays(-30));
+        }),
+        ("crash helper: finds the cause whichever mod it is", _ =>
+        {
+            foreach (var count in new[] { 1, 2, 3, 8, 13, 100 })
+            {
+                var on = Enumerable.Range(0, count).Select(i => $"mod{i}").ToList();
+                foreach (var changed in new string[][] { [], ["mod0"], ["mod0", "mod2"] })
+                    for (var bad = -1; bad < count; bad++)
+                    {
+                        var hunt = Hunt.Begin(on, changed);
+                        while (!hunt.IsDone)
+                        {
+                            Check.True(hunt.Tries < 14, "too many tries");
+                            Check.True(hunt.Left > 0);
+                            Check.Equal(hunt.On.Count, hunt.On.Distinct().Count());
+                            hunt.Answer(crashed: bad < 0 || hunt.On.Contains($"mod{bad}"));
+                            // It has to survive Feather closing between two starts.
+                            hunt = JsonSerializer.Deserialize<Hunt>(JsonSerializer.Serialize(hunt))!;
+                        }
+                        Check.Equal(bad < 0 ? null : $"mod{bad}", hunt.Cause);
+                        Check.Equal(count, hunt.Before.Count);
+                    }
+            }
+            Check.True(Hunt.Begin([], []).IsDone);
+        }),
+        ("crash helper: says so when nothing crashes any more", _ =>
+        {
+            var hunt = Hunt.Begin(["a", "b", "c", "d"], []);
+            while (!hunt.IsDone) hunt.Answer(crashed: false);
+            // The last one standing is only a guess, and it's the only one that wasn't tried.
+            Check.True(hunt.Cause is not null);
+            Check.Equal(3, hunt.Cleared.Count);
+        }),
+        ("frames: counts whole seconds of flying only", _ =>
+        {
+            var meter = new FrameMeter();
+            void Run(double from, double to, int fps) { for (var t = from; t < to; t += 1.0 / fps) meter.Frame(t + 0.0001); }
+            Run(0, 10, 200); // In the menus.
+            meter.Flying(true);
+            Run(10, 29, 50);
+            Check.True(meter.Result is null, "too short to say anything");
+            Run(29, 48, 50);
+            Run(48, 51, 20);
+            meter.Flying(false);
+            Run(51, 60, 200);
+            Check.Equal(20d, meter.Result!.Value.Steady);
+            Check.True(meter.Result.Value.Average is > 46 and < 50, $"{meter.Result}");
+        }),
+        ("frames: talks to the sim's data link", _ =>
+        {
+            var pipe = $"feather-test-{Guid.NewGuid():N}";
+            var seen = new List<(uint Kind, int Size)>();
+            var server = Task.Run(async () =>
+            {
+                await using var stream = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await stream.WaitForConnectionAsync();
+                while (seen.Count < 8)
+                {
+                    var head = new byte[16];
+                    await stream.ReadExactlyAsync(head);
+                    var size = BinaryPrimitives.ReadInt32LittleEndian(head);
+                    await stream.ReadExactlyAsync(new byte[size - 16]);
+                    seen.Add((BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(8)), size));
+                }
+                async Task Send(int kind, params byte[][] parts)
+                {
+                    var body = parts.SelectMany(p => p).ToArray();
+                    byte[] whole = [.. BitConverter.GetBytes(body.Length + 12), .. BitConverter.GetBytes(5), .. BitConverter.GetBytes(kind), .. body];
+                    // Split in two, the way a pipe may deliver it.
+                    await stream.WriteAsync(whole.AsMemory(0, 7));
+                    await stream.FlushAsync();
+                    await stream.WriteAsync(whole.AsMemory(7));
+                }
+                byte[] I(int value) => BitConverter.GetBytes(value);
+                async Task Aircraft(double lat) => await Send(8, I(1), I(0), I(1), I(0), I(1), I(1), I(3), [.. Encoding.UTF8.GetBytes("Cessna 172 Skyhawk").Concat(new byte[256]).Take(256)], BitConverter.GetBytes(lat), BitConverter.GetBytes(-9.1));
+                await Send(2, new byte[296]);
+                await Send(4, I(0), I(2), I(1)); // The flight begins.
+                await Aircraft(38.70);
+                await Aircraft(38.71);
+                await Aircraft(45.00); // Moved on the map.
+                await Aircraft(45.01);
+                for (var i = 0; i < 30; i++) await Send(7, I(0), I(1), I(0), BitConverter.GetBytes(60f), BitConverter.GetBytes(1f));
+                await Send(3);
+            });
+            var link = new SimLink();
+            Check.True(link.Listen(pipe, default).Wait(TimeSpan.FromSeconds(20)));
+            server.Wait();
+            Check.Equal("F0000001:296, F0000017:276, F0000017:276, F0000017:276, F000000C:544, F000000C:544, F000000C:544, F000000E:48", string.Join(", ", seen.Select(s => $"{s.Kind:X8}:{s.Size}")));
+            Check.Equal("Cessna 172 Skyhawk", link.Aircraft);
+            Check.True(link.Miles is > 1.1 and < 1.3, $"{link.Miles}");
+            Check.False(link.IsLinked || link.IsFlying);
+            Check.False(new SimLink().Listen(pipe + "-none", default).Result);
+        }),
+
+        ("library: warns about a mod that needs another", f =>
+        {
+            Package(Path.Combine(f.Library.Root, "needs-off"), "Needs off", "SCENERY", ["scenery/a/a.bgl"], "alpine-airstrip-lfkc", "asobo-vcockpits-instruments", "fs-base-ui", "my-marketplace-thing");
+            Package(Path.Combine(f.Library.Root, "needs-gone"), "Needs gone", "SCENERY", ["scenery/a/b.bgl"], "someone-library");
+            Directory.CreateDirectory(Path.Combine(f.Install.PackagesPath, "Official2024", "OneStore", "my-marketplace-thing"));
+            File.WriteAllText(Path.Combine(f.Install.PackagesPath, "Official2024", "OneStore", "my-marketplace-thing", "manifest.json"), """{"title":"Bought scenery","content_type":"SCENERY"}""");
+            Directory.CreateDirectory(Path.Combine(f.Install.PackagesPath, "Official2024", "OneStore", "asobo-aircraft-c172"));
+            File.WriteAllText(Path.Combine(f.Install.PackagesPath, "Official2024", "OneStore", "asobo-aircraft-c172", "manifest.json"), """{"title":"C172","content_type":"AIRCRAFT"}""");
+            Check.Equal(0, f.Get("needs-off").Problems.Count); // Off, so nothing is wrong yet.
+            f.Library.SetEnabled(f.Get("needs-off"), true);
+            f.Library.SetEnabled(f.Get("needs-gone"), true);
+            var off = f.Get("needs-off").Problems.Single();
+            Check.Equal((ProblemKind.NeedsOff, "alpine-airstrip-lfkc"), (off.Kind, off.Others!.Single()));
+            Check.Equal(ProblemKind.NeedsMissing, f.Get("needs-gone").Problems.Single().Kind);
+            f.Library.SetEnabled(f.Get("alpine-airstrip-lfkc"), true);
+            Check.Equal(0, f.Get("needs-off").Problems.Count);
+
+            // What was bought in the sim is listed, without the sim's own parts, and can't be changed.
+            var bought = f.Library.Marketplace().Single();
+            Check.Equal(("Bought scenery", Place.Marketplace), (bought.Title, bought.Place));
+            f.Library.SetEnabled(bought, false);
+            f.Library.Delete(bought);
+            Check.Equal(0, f.Library.SetAside([bought]).Count);
+            Check.True(Directory.Exists(bought.Path));
+        }),
+        ("library: knows the folder only FS2024 reads", f =>
+        {
+            Directory.CreateDirectory(f.Install.Community2024);
+            Package(Path.Combine(f.Install.Community2024, "only-2024"), "Only 2024", "SCENERY", ["scenery/a/c.bgl"]);
+            var addon = f.Get("only-2024");
+            Check.Equal((Place.Community, true), (addon.Place, addon.Enabled));
+            f.Library.SetEnabled(addon, false);
+            Check.False(Path.Exists(Path.Combine(f.Install.Community2024, "only-2024")));
+            f.Library.SetEnabled(f.Get("only-2024"), true);
+            // It goes back where it came from, and the other folder stays as it was.
+            Check.True(Junction.Is(Path.Combine(f.Install.Community2024, "only-2024")));
+            Check.False(Path.Exists(Path.Combine(f.Install.Community, "only-2024")));
+            f.Library.SetEnabled(f.Get("only-2024"), false);
+            f.Library.SetEnabled(f.Get("alpine-airstrip-lfkc"), true);
+            Check.True(Junction.Is(Path.Combine(f.Install.Community, "alpine-airstrip-lfkc")));
+        }),
+        ("library: puts liveries with their aircraft", f =>
+        {
+            Package(Path.Combine(f.Library.Root, "livery-old"), "Old style", "LIVERY", ["SimObjects/Airplanes/Test_A21N_Blue/aircraft.cfg"]);
+            File.WriteAllText(Path.Combine(f.Library.Root, "livery-old", "SimObjects", "Airplanes", "Test_A21N_Blue", "aircraft.cfg"), "[VERSION]\r\nmajor = 1\r\n[VARIATION]\r\nbase_container = \"..\\OJ_A21N\" ; the base\r\n");
+            Package(Path.Combine(f.Library.Root, "livery-new"), "New style", "LIVERY", ["SimObjects/Airplanes/NF_C208/liveries/test/red/livery.cfg"]);
+            Package(Path.Combine(f.Library.Root, "livery-other"), "Other", "LIVERY", ["SimObjects/Airplanes/Nobody/liveries/test/red/livery.cfg"]);
+            var all = f.Library.Scan();
+            var wardrobe = Library.Wardrobe(all);
+            Check.Equal("openjet-aircraft-a21n", wardrobe["livery-old"]);
+            Check.Equal("northfield-aircraft-c208", wardrobe["livery-new"]);
+            Check.False(wardrobe.ContainsKey("livery-other"));
+        }),
+        ("library: goes back to the version before an update, and forward again", f =>
+        {
+            void Install(string version)
+            {
+                var staged = f.Installer.Stage(f.Zip($"v{version}.zip", "roll-pack", "roll-pack", "Roll pack", version), f.Library.Scan());
+                f.Installer.Commit(staged, staged.Packages, f.Library.Scan());
+            }
+            Install("1.0");
+            Check.True(f.Library.PreviousVersion("roll-pack") is null);
+            Check.Throws<InvalidOperationException>(() => f.Library.RollBack(f.Get("roll-pack")));
+            Install("2.0");
+            Check.Equal("1.0", f.Library.PreviousVersion("roll-pack"));
+            Check.Equal(0, f.Recycled.Count);
+            f.Library.RollBack(f.Get("roll-pack"));
+            Check.Equal(("1.0", true), (f.Get("roll-pack").Version, f.Get("roll-pack").Enabled));
+            Check.Equal("2.0", f.Library.PreviousVersion("roll-pack"));
+            f.Library.RollBack(f.Get("roll-pack"));
+            Check.Equal("2.0", f.Get("roll-pack").Version);
+            Install("3.0");
+            Check.Equal("2.0", f.Library.PreviousVersion("roll-pack"));
+            Check.Equal(1, f.Recycled.Count); // Only one version is kept.
+
+            f.Cleaner.Library = f.Library.Root;
+            Check.True(f.Cleaner.Scan().Any(i => i.Id == "previous"));
+            f.Cleaner.Clean("previous", CleanScope.All);
+            Check.True(f.Library.PreviousVersion("roll-pack") is null);
+            Check.Equal("3.0", f.Get("roll-pack").Version);
+            f.State.KeepsPrevious = false;
+            Install("4.0");
+            Check.True(f.Library.PreviousVersion("roll-pack") is null);
+        }),
+        ("library: brings removed mods back just as they were", f =>
+        {
+            var outside = Path.Combine(f.Root, "Other linker", "linked-elsewhere");
+            Package(outside, "Linked elsewhere", "SCENERY", ["scenery/a/e.bgl"]);
+            Junction.Create(Path.Combine(f.Install.Community, "linked-elsewhere"), outside);
+            string Picture() => string.Join("\n", f.Library.Scan().Select(a => $"{a.Id} {a.Path} {a.Place} {a.Enabled}"));
+            var before = Picture();
+            string[] chosen = ["openjet-aircraft-a21n", "alpine-airstrip-lfkc", "skyline-landmarks-lisbon", "linked-elsewhere"];
+            var aside = f.Library.SetAside(f.Library.Scan().Where(a => chosen.Contains(a.Id)));
+            Check.Equal(0, f.Library.Scan().Count(a => chosen.Contains(a.Id)));
+            Check.True(Directory.Exists(outside), "another program's files are left alone");
+            f.Library.PutBack(aside);
+            Check.Equal(before, Picture());
+            Check.Equal(0, f.Recycled.Count);
+
+            f.Library.SetAside(f.Library.Scan().Where(a => chosen.Contains(a.Id)));
+            f.Library.ClearAside();
+            Check.Equal(3, f.Recycled.Count);
+            Check.True(Directory.Exists(outside));
+            Check.Equal(0, f.Library.Scan().Count(a => chosen.Contains(a.Id)));
+            f.Library.ClearAside();
+        }),
+
+        ("sim: starts quickly when asked", f =>
+        {
+            var steam = Path.Combine(f.Root, "steam.exe");
+            File.WriteAllText(steam, "");
+            var onSteam = f.Install with { Edition = Edition.Steam };
+            var quick = Sim.HowToStart(onSteam, true, steam, () => "app");
+            Check.Equal((steam, "-applaunch 2537590 -FastLaunch"), (quick.FileName, string.Join(' ', quick.ArgumentList)));
+            Check.Equal("steam://rungameid/2537590", Sim.HowToStart(onSteam, false, steam, () => "app").FileName);
+            Check.Equal("steam://rungameid/2537590", Sim.HowToStart(onSteam, true, steam + "x", () => "app").FileName);
+            var store = Sim.HowToStart(f.Install with { Edition = Edition.Store }, true, steam, () => "app");
+            Check.Equal((@"shell:AppsFolder\app", "-FastLaunch"), (store.FileName, store.Arguments));
+            Check.Equal("explorer.exe", Sim.HowToStart(f.Install with { Edition = Edition.Store }, false, steam, () => "app").FileName);
+        }),
+        ("sim: finds your own screenshots and no other game's", f =>
+        {
+            var captures = Path.Combine(f.Env.Videos, "Captures");
+            Directory.CreateDirectory(captures);
+            foreach (var (name, days) in new[] { ("Microsoft Flight Simulator 2024 1.png", 2), ("Other Game 2.png", 1), ("Microsoft Flight Simulator 2024 3.mp4", 0), ("Microsoft Flight Simulator 2024 4.jpg", 3) })
+            {
+                File.WriteAllText(Path.Combine(captures, name), "x");
+                File.SetLastWriteTimeUtc(Path.Combine(captures, name), DateTime.UtcNow.AddDays(-days));
+            }
+            Check.Equal("Microsoft Flight Simulator 2024 1.png|Microsoft Flight Simulator 2024 4.jpg", string.Join('|', Sim.Screenshots(f.Env, f.Install, 10).Select(Path.GetFileName)));
+            Check.Equal(1, Sim.Screenshots(f.Env, f.Install, 1).Count);
+        }),
+
+        ("updates: follow a release that keeps its name", _ =>
+        {
+            string Json(string updated) => $$"""{"tag_name":"assets/msfs2024/stable","published_at":"2025-02-01T00:00:00Z","body":"## What's new\n* Fixed the **flaps** lever by @someone in https://github.com/x/y/pull/1\n* Better [lights](https://x.test)\n\n**Full Changelog**: https://github.com/x","assets":[{"name":"A32NX-stable.7z","updated_at":"{{updated}}","browser_download_url":"https://github.com/flybywiresim/aircraft/releases/download/assets/msfs2024/stable/A32NX-stable.7z","size":5,"digest":"sha256:ab"}]}""";
+            var old = GitHub.Find("flybywiresim/aircraft", @"^A32NX-stable\.7z$", Json("2026-10-02T08:00:00Z"))!;
+            var fresh = GitHub.Find("flybywiresim/aircraft", @"^A32NX-stable\.7z$", Json("2026-12-02T08:00:00Z"))!;
+            Check.Equal("2026-10-02", old.Version);
+            Check.True(Versions.Newer(old.Version, fresh.Version) == true);
+            Check.Equal("\u2022 Fixed the flaps lever\n\u2022 Better lights", fresh.ShortNews);
+            Check.True(Picks.Essentials.Where(p => p.Repo == "flybywiresim/aircraft").All(p => p.Tag!.Contains("msfs2024")));
+        }),
+        ("flight: reads a SimBrief plan and the weather", f =>
+        {
+            var plan = FlightPlan.Read("""
+                {"params":{"time_generated":"1798800000"},"general":{"icao_airline":"TAP","flight_number":"1358","initial_altitude":"36000","route_distance":"870","route":"IXIDA DCT"},
+                 "origin":{"icao_code":"LPPT","name":"LISBON","plan_rwy":"20"},"destination":{"icao_code":"EGLL","name":"HEATHROW","plan_rwy":"27L"},"alternate":{"icao_code":"EGKK"},
+                 "aircraft":{"icaocode":"A20N","name":"A320-251N"},"times":{"est_time_enroute":"8100","sched_out":"1798810000"}}
+                """);
+            Check.Equal(("TAP1358", "LPPT", "Lisbon", "27L", 36000, 870), (plan.Number, plan.From.Code, plan.From.Name, plan.To.Runway, plan.Cruise, plan.Miles));
+            Check.Equal(TimeSpan.FromMinutes(135), plan.Air);
+            plan.Save(f.Env);
+            Check.Equal(plan, FlightPlan.Load(f.Env));
+            FlightPlan.Forget(f.Env);
+            Check.True(FlightPlan.Load(f.Env) is null);
+            Check.Throws<InvalidDataException>(() => FlightPlan.Read("""{"origin":[],"alternate":{}}"""));
+
+            var weather = Weather.Read("""
+                [{"icaoId":"LPPT","obsTime":1798800000,"temp":14.6,"wdir":200,"wspd":14,"wgst":26,"visib":"6+","rawOb":"LPPT 010000Z","fltCat":"MVFR","clouds":[{"cover":"FEW","base":900},{"cover":"BKN","base":1800},{"cover":"OVC","base":4000}]},
+                 {"icaoId":"EGLL","obsTime":1798800000,"temp":null,"wdir":"VRB","wspd":3,"visib":10,"rawOb":"EGLL","clouds":[{"cover":"CAVOK"}]},
+                 {"icaoId":"EGKK","obsTime":1798800000,"temp":-2,"wdir":0,"wspd":0,"rawOb":"EGKK","clouds":[]}]
+                """);
+            Check.Equal(("200\u00B0 at 14 kt, gusts 26", 15), (weather["LPPT"].Wind, weather["LPPT"].Celsius));
+            Check.True(weather["LPPT"].Sky.StartsWith("Ceiling 1"), weather["LPPT"].Sky);
+            Check.Equal(("Variable at 3 kt", "No low cloud"), (weather["egll"].Wind, weather["EGLL"].Sky));
+            Check.Equal("Calm", weather["EGKK"].Wind);
+        }),
+
+        ("backup: moves everything to another PC and trusts nothing in it", f =>
+        {
+            var pictures = Path.Combine(f.Env.Data, "pictures");
+            Directory.CreateDirectory(pictures);
+            File.WriteAllText(Path.Combine(pictures, "a.png"), "picture");
+            f.State.Pictures = new() { ["good"] = "a.png", ["bad"] = @"..\..\evil.exe" };
+            f.State.Mods = new() { ["good"] = new ModChoice { Name = "Mine", Page = "https://flightsim.to/file/1" }, ["bad"] = new ModChoice { Page = "file:///C:/Windows/System32/calc.exe" } };
+            f.State.Tools = new() { ["own-1"] = new ToolChoice { Name = "Gone", Path = @"Q:\gone.exe", Starts = true }, ["own-2"] = new ToolChoice { Name = "Here", Path = Environment.ProcessPath, Starts = true }, ["volanta"] = new ToolChoice { Starts = true } };
+            f.State.Elsewhere = [@"C:\somewhere"];
+            f.State.DownloadFolder = @"Q:\Downloads";
+            var file = Path.Combine(f.Root, "my.feather");
+            new Bundle { State = f.State, Graphics = new() { ["tlod"] = "1.50" }, Mods = [new("good", "Mine", "1.0", "https://flightsim.to/file/1", true)] }.Save(file, pictures);
+
+            var bundle = Bundle.Read(file);
+            Check.Equal("1.50", bundle.Graphics["tlod"]);
+            Check.Equal("Mine", bundle.Mods.Single().Title);
+            var here = new State { LibraryPath = @"D:\Mine", DriverVersion = "9" };
+            var state = bundle.For(here);
+            Check.Equal((@"D:\Mine", "9", true, 3), (state.LibraryPath!, state.DriverVersion!, state.IsSetUp, state.Presets.Count));
+            Check.Same(["good"], state.Pictures.Keys);
+            Check.Equal("https://flightsim.to/file/1", state.Mods["good"].Page!);
+            Check.True(state.Mods["bad"].Page is null);
+            Check.Same(["own-2", "volanta"], state.Tools.Keys);
+            Check.False(state.Tools["own-2"].Starts, "a program from a backup never starts by itself");
+            Check.Equal((0, null), (state.Elsewhere.Count, state.DownloadFolder));
+            var other = Path.Combine(f.Root, "other pictures");
+            Bundle.UnpackPictures(file, other);
+            Check.Same(["a.png"], Directory.EnumerateFiles(other).Select(p => Path.GetFileName(p)));
+
+            File.WriteAllText(file, "not a zip");
+            Check.Throws<InvalidDataException>(() => Bundle.Read(file));
+            f.Zip("x.zip", "x", "x", "x", "1");
+            Check.Throws<InvalidDataException>(() => Bundle.Read(Path.Combine(f.Root, "x.zip")));
+        }),
+        ("studios: finds their apps through the Start menu", f =>
+        {
+            var programs = Path.Combine(f.Root, "Programs");
+            var menu = Path.Combine(f.Env.Roaming, "Microsoft", "Windows", "Start Menu", "Programs");
+            Directory.CreateDirectory(Path.Combine(menu, "PMDG"));
+            string Program(string name)
+            {
+                var file = Path.Combine(programs, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, "");
+                return file;
+            }
+            void Link(string name, string target) => Studios.MakeShortcut(Path.Combine(menu, name + ".lnk"), target, "", "", target);
+            Link("iniManager", Program(@"ini\iniManager.exe"));
+            Link(@"PMDG\Uninstall PMDG Operations Center", Program(@"pmdg\unins000.exe"));
+            Link(@"PMDG\PMDG Operations Center", Program(@"pmdg\OpsCenter.exe"));
+            Link("Fenix Simulations", Path.Combine(programs, "gone.exe"));
+            Link("Something else", Program("else.exe"));
+            var found = new Studios(f.Env).Find();
+            Check.Same(["inibuilds", "pmdg"], found.Keys);
+            Check.Equal("OpsCenter.exe", Path.GetFileName(found["pmdg"]));
+            Program(@"fenix\deps\FenixBootstrapper.exe");
+            Program(@"fenix\FenixUninstaller.exe");
+            Check.Equal("FenixBootstrapper.exe", Path.GetFileName(Studios.In(Studios.Catalog.Single(s => s.Id == "fenix"), Path.Combine(programs, "fenix"))));
+            Check.True(Studios.In(Studios.Catalog[0], @"C:\") is null, "never searches a whole drive");
+        }),
+    ];
+}

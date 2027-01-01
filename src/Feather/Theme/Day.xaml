@@ -1,0 +1,18 @@
+<!-- Black on white, like the feather. The pictures bring the colour. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Bg" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Panel" Color="#F1F3F5"/>
+    <!-- Card and Edge let the colour behind them through. Panel is for what floats above the page. -->
+    <SolidColorBrush x:Key="Card" Color="#0C0B0D10"/>
+    <SolidColorBrush x:Key="Edge" Color="#1F0B0D10"/>
+    <SolidColorBrush x:Key="Hover" Color="#150B0D10"/>
+    <SolidColorBrush x:Key="Ink" Color="#0B0D10"/>
+    <SolidColorBrush x:Key="Muted" Color="#565E69"/>
+    <SolidColorBrush x:Key="Line" Color="#DADFE5"/>
+    <SolidColorBrush x:Key="Accent" Color="#0B0D10"/>
+    <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Mark" Color="#B9C0C9"/>
+    <SolidColorBrush x:Key="Good" Color="#157A48"/>
+    <SolidColorBrush x:Key="Caution" Color="#A04F00"/>
+</ResourceDictionary>
