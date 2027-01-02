@@ -486,6 +486,57 @@
     </Style>
 
     <!-- Large choices side by side -->
+    <!-- Filled when it's ready to press. While it works, the filled part is how far it is. -->
+    <Style TargetType="ui:FillButton" BasedOn="{StaticResource ButtonBase}">
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Padding" Value="18,9"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ui:FillButton">
+                    <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform><ScaleTransform x:Name="Scale"/></Grid.RenderTransform>
+                        <Border CornerRadius="10" Background="{DynamicResource Hover}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"/>
+                        <TextBlock x:Name="Under" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource Ink}" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Grid x:Name="PART_Fill">
+                            <Border x:Name="Full" CornerRadius="10" Background="{DynamicResource Accent}"/>
+                            <TextBlock x:Name="Over" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource OnAccent}" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Path x:Name="Tick" Data="M0,5 L5,10 L14,0" Stroke="{DynamicResource OnAccent}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" StrokeDashArray="10 10" StrokeDashOffset="10"/>
+                        </Grid>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsBusy" Value="True">
+                            <Setter TargetName="Under" Property="Text" Value="{Binding BusyLabel, RelativeSource={RelativeSource TemplatedParent}}"/>
+                            <Setter TargetName="Over" Property="Text" Value="{Binding BusyLabel, RelativeSource={RelativeSource TemplatedParent}}"/>
+                        </Trigger>
+                        <Trigger Property="IsDone" Value="True">
+                            <Setter TargetName="Over" Property="Opacity" Value="0"/>
+                            <Setter TargetName="Under" Property="Opacity" Value="0"/>
+                            <Setter TargetName="Tick" Property="Opacity" Value="1"/>
+                            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Tick" Storyboard.TargetProperty="StrokeDashOffset" From="10" To="0" Duration="{StaticResource Move}" EasingFunction="{StaticResource Out}"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Full" Property="Opacity" Value="0.9"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Scale" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="{StaticResource Fast}"/>
+                                <DoubleAnimation Storyboard.TargetName="Scale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="{StaticResource Fast}"/>
+                            </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                            <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Scale" Storyboard.TargetProperty="ScaleX" To="1" Duration="{StaticResource Fast}"/>
+                                <DoubleAnimation Storyboard.TargetName="Scale" Storyboard.TargetProperty="ScaleY" To="1" Duration="{StaticResource Fast}"/>
+                            </Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="ui:Sign">
+        <Setter Property="On" Value="{DynamicResource Bg}"/>
+        <Setter Property="Good" Value="{DynamicResource Good}"/>
+        <Setter Property="Caution" Value="{DynamicResource Caution}"/>
+        <Setter Property="Plain" Value="{DynamicResource Muted}"/>
+    </Style>
     <Style x:Key="Cards" TargetType="ListBox">
         <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><UniformGrid Rows="1" Margin="-8,0"/></ItemsPanelTemplate></Setter.Value></Setter>
         <Setter Property="ItemContainerStyle">

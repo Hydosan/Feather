@@ -111,7 +111,7 @@
                             <TextBlock Text="Category" Style="{StaticResource Quiet}"/><TextBlock Grid.Column="1" Text="{Binding Kind}" Style="{StaticResource Body}"/>
                             <TextBlock Grid.Row="1" Text="Version" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Version}" Style="{StaticResource Body}"/>
                             <TextBlock Grid.Row="2" Text="Size" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Size}" Style="{StaticResource Body}"/>
-                            <TextBlock Grid.Row="3" Text="Made for" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding MinSim}" Style="{StaticResource Body}"/>
+                            <TextBlock Grid.Row="3" Text="Made for" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding MadeFor}" Style="{StaticResource Body}"/>
                             <TextBlock Grid.Row="4" Text="Stored" Style="{StaticResource Quiet}"/><TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Where}" Style="{StaticResource Body}"/>
                         </Grid>
                         <StackPanel x:Name="Liveries" Visibility="{Binding Liveries.Count, Converter={StaticResource Any}}" Margin="0,14,0,0">

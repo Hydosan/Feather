@@ -628,9 +628,9 @@ internal static class Check
 
     public static void False(bool value, string? why = null) => True(!value, why ?? "expected false");
 
-    public static void Equal<T>(T expected, T actual)
+    public static void Equal<T>(T expected, T actual, string what = "")
     {
-        if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"expected {expected}, got {actual}");
+        if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"{what} expected {expected}, got {actual}");
     }
 
     public static void Throws<T>(Action action) where T : Exception

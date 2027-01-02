@@ -1,8 +1,9 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Feather.Controls;
 using Feather.Core;
@@ -172,6 +173,16 @@ public partial class MainWindow : Window
         if (((FrameworkElement)sender).DataContext is SettingsFile file && _model.Sheet is ModSheet sheet) _model.RestoreFile(sheet, file);
     }
 
+    // --- A newer Feather ---
+
+    private void OpenUpdate(object sender, RoutedEventArgs e) { if (!_model.IsUpdatingItself) _ = _model.ShowUpdate(); }
+
+    /// <summary>Downloads it, hands over to the setup program and closes. That opens Feather again when it's done.</summary>
+    private async void UpdateFeather(object sender, RoutedEventArgs e)
+    {
+        if (await _model.UpdateSelf()) App.Quit();
+    }
+
     // --- The strip ---
 
     private void JobAction(object sender, RoutedEventArgs e)
@@ -188,35 +199,101 @@ public partial class MainWindow : Window
 
     // --- Dropping files ---
 
-    private static bool IsPicture(string path) => Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".bmp" or ".gif" or ".webp";
+    private static bool IsPicture(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".bmp" or ".gif" or ".webp";
     private static string[] Dropped(DragEventArgs e) => e.Data.GetData(DataFormats.FileDrop) as string[] ?? [];
 
-    protected override void OnDragEnter(DragEventArgs e)
-    {
-        base.OnDragEnter(e);
-        if (Dropped(e).Length > 0) DropHint.To(OpacityProperty, 0.95, 140);
-    }
+    private string[] _hovering = [];
+    private DropRow? _hint;
+    private CancellationTokenSource? _look;
+    private Task<IReadOnlyList<Inspection>>? _looking;
+    private bool _mayHaveLeft;
 
-    protected override void OnDragOver(DragEventArgs e)
-    {
-        e.Effects = Dropped(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
-        e.Handled = true;
-    }
+    protected override void OnPreviewDragEnter(DragEventArgs e) => Hover(e);
+    protected override void OnPreviewDragOver(DragEventArgs e) => Hover(e);
 
-    protected override void OnDragLeave(DragEventArgs e)
+    private void Hover(DragEventArgs e)
     {
-        base.OnDragLeave(e);
-        DropHint.To(OpacityProperty, 0, 140);
-    }
-
-    protected override async void OnDrop(DragEventArgs e)
-    {
-        base.OnDrop(e);
-        DropHint.To(OpacityProperty, 0, 140);
         var paths = Dropped(e);
-        // A picture dropped while a mod is open becomes that mod's picture.
-        if (paths is [var one] && IsPicture(one) && _model is { Screen: Screen.Library, Selected: { } row }) await _model.SetPicture(row, one);
-        else foreach (var path in paths) await _model.Install(path);
+        e.Handled = true; // Text boxes would turn files away by themselves.
+        if (paths.Length > 0) _ = ShowDrop(paths);
+        e.Effects = paths.Length > 0 && _hint?.IsRefused != true ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    protected override void OnPreviewDragLeave(DragEventArgs e)
+    {
+        // Moving from one part of the window to the next also counts as leaving, so wait and see.
+        _mayHaveLeft = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (_mayHaveLeft) HideDrop(); });
+    }
+
+    protected override async void OnPreviewDrop(DragEventArgs e)
+    {
+        e.Handled = true;
+        var paths = Dropped(e);
+        if (paths.Length > 0) await LetGo(paths);
+    }
+
+    /// <summary>A picture dropped while a mod is open becomes that mod's picture.</summary>
+    private AddonRow? PictureFor(string[] paths) => paths is [var one] && IsPicture(one) && _model is { Screen: Screen.Library, Selected: { } row } ? row : null;
+
+    /// <summary>Covers the window with what's being dragged, and finds out meanwhile whether it can be installed.</summary>
+    private async Task ShowDrop(string[] paths)
+    {
+        _mayHaveLeft = false;
+        if (_hint is not null && paths.SequenceEqual(_hovering)) return;
+        _look?.Cancel();
+        _hovering = paths;
+        var look = _look = new CancellationTokenSource();
+        var hint = _hint = new DropRow("Drop to install", paths.Length == 1 ? Inspector.NameOf(paths[0]) : $"{paths.Length} items");
+        DropHint.DataContext = hint;
+        Browse.SetCovered(true);
+        Studios.SetCovered(true);
+        DropHint.Visibility = Visibility.Visible;
+        DropHint.To(OpacityProperty, 1, 140);
+        foreach (var way in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) DropScale.To(way, 1, 220, 0.96);
+        if (Motion.Enabled) DropFrame.BeginAnimation(Shape.StrokeDashOffsetProperty, new DoubleAnimation(0, -10, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = RepeatBehavior.Forever });
+
+        if (_model.Sheet is not (null or SettingsSheet)) hint.Refuse("Close what's open first, then drag it in again.");
+        else if (PictureFor(paths) is { } row)
+        {
+            (hint.Title, hint.Name) = ("Drop to use this picture", $"For {row.Title}");
+            hint.Picture = await Task.Run(() => Pictures.Read(paths[0], 800));
+        }
+        else
+        {
+            try
+            {
+                _looking = _model.LookAt(paths, look.Token);
+                var looks = await _looking;
+                if (!look.IsCancellationRequested) await _model.Describe(hint, looks);
+            }
+            catch (OperationCanceledException) { /* It was dragged away again. */ }
+        }
+    }
+
+    private async void HideDrop()
+    {
+        if (_hint is null) return;
+        (_hint, _hovering) = (null, []);
+        _look?.Cancel();
+        Browse.SetCovered(_model.Sheet is not null);
+        Studios.SetCovered(_model.Sheet is not null);
+        await DropHint.ToAsync(OpacityProperty, 0, 140);
+        if (_hint is not null) return;
+        DropHint.Visibility = Visibility.Collapsed;
+        DropFrame.BeginAnimation(Shape.StrokeDashOffsetProperty, null);
+    }
+
+    private async Task LetGo(string[] paths)
+    {
+        var refused = _hint?.IsRefused == true && _model.Sheet is not (null or SettingsSheet);
+        var looking = _hint is not null && paths.SequenceEqual(_hovering) ? _looking : null;
+        _look = null; // What it found is still needed.
+        _looking = null;
+        HideDrop();
+        if (refused) return;
+        if (PictureFor(paths) is { } row) await _model.SetPicture(row, paths[0]);
+        else await _model.Receive(paths, looking);
     }
 
     // --- Window buttons ---

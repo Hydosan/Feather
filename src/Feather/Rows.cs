@@ -30,7 +30,7 @@ public sealed class AddonRow(Addon addon, AppModel model) : Observable
     public string Creator => Addon.Creator.Length > 0 ? Addon.Creator : "Unknown creator";
     public string Size => Addon.Size > 0 ? Files.Size(Addon.Size) : "";
     public string Version => Addon.Version.Length > 0 ? Addon.Version : "Not stated";
-    public string MinSim => Addon.MinSim.Length > 0 ? $"{Addon.MinSim} or later" : "Not stated";
+    public string MadeFor => Addon.For switch { BuiltFor.Fs2024 => "FS2024", BuiltFor.Fs2020 => "FS2020", _ => "Not stated" };
     public string Contents => Addon.Files == 1 ? "1 file" : $"{Addon.Files:N0} files";
     public string Where => Addon.Place switch
     {
@@ -373,20 +373,6 @@ public sealed class ConfirmSheet(string title, string text, string yes, string n
     public string Text => text;
     public string Yes => yes;
     public string No => no;
-}
-
-public sealed class PickItem(StagedPackage package, bool chosen) : Observable
-{
-    public StagedPackage Package => package;
-    public string Title => package.Info.Title;
-    public string Detail => package.Replaces ? $"Replaces version {package.ReplacesVersion}" : package.Info.Creator.Length > 0 ? package.Info.Creator : package.Info.Id;
-    public bool Chosen { get; set => Set(ref field, value); } = chosen;
-}
-
-public sealed class PickSheet(string source, IReadOnlyList<PickItem> items) : Sheet
-{
-    public string Title => $"{source} has {items.Count} mods";
-    public IReadOnlyList<PickItem> Items => items;
 }
 
 public sealed class BackupsSheet(IReadOnlyList<Backup> backups) : Sheet

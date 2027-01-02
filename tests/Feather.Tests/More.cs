@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
@@ -21,8 +22,109 @@ internal static class More
         <EventData><Data Name="AppName">{program}</Data><Data Name="AppVersion">1.7.32.0</Data><Data Name="AppTimeStamp">0</Data><Data Name="ModuleName">{module}</Data></EventData></Event>
         """;
 
+    private static void Manifest(string folder, object manifest, bool layout = true)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "manifest.json"), JsonSerializer.Serialize(manifest));
+        if (layout) File.WriteAllText(Path.Combine(folder, "layout.json"), """{"content":[{"path":"a.js","size":9}]}""");
+    }
+
+    private static string Pack(string root, string name, params (string Path, string Text)[] files)
+    {
+        var file = Path.Combine(root, name);
+        using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
+        foreach (var (path, text) in files) using (var write = new StreamWriter(zip.CreateEntry(path).Open())) write.Write(text);
+        return file;
+    }
+
     public static readonly (string Name, Action<Fixture> Run)[] Tests =
     [
+        ("drop: tells FS2024 mods from older ones", f =>
+        {
+            // What real packages say: the tools of FS2024 sign their work, and FS2020's version numbers ran far past FS2024's.
+            foreach (var (builder, min, compatible, expected) in new[]
+            {
+                ("Microsoft Flight Simulator 2024", "1.9.24", "9.21.0.251", BuiltFor.Fs2024), ("Microsoft Flight Simulator 2024", "0.0.0", "", BuiltFor.Fs2024), ("", "1.9.24", "9.21.0.251", BuiltFor.Fs2024),
+                ("", "1.39.9", "", BuiltFor.Fs2020), ("", "1.30.12.0", "", BuiltFor.Fs2020), ("", "1.9.2", "", BuiltFor.Unsaid), ("", "1.7.12", "", BuiltFor.Unsaid), ("", "", "", BuiltFor.Unsaid), ("", "soon", "", BuiltFor.Unsaid),
+            })
+                Check.Equal(expected, Library.SimOf(builder, min, compatible), $"{builder} {min} {compatible}");
+
+            var look = new Inspector(Path.Combine(f.Env.Data, "looks"), f.Library.Root, f.Install.Community);
+            var folder = Path.Combine(f.Root, "Desktop", "my-old-plane");
+            Manifest(folder, new { title = "Old plane", creator = "x", content_type = "AIRCRAFT", package_version = "1.2", minimum_game_version = "1.37.19" });
+            var seen = look.Look(folder);
+            Check.Equal(("my-old-plane", "Old plane", true, true), (seen.Mods.Single().Inside, seen.Mods[0].Mod.Title, seen.CanInstall, seen.IsSure));
+            Check.Equal(Fit.Older, Verdict.On(seen.Mods[0].Mod).Fit);
+            Check.Equal("my-old-plane", Inspector.Of(f.Installer.Stage(folder, [])).Mods.Single().Inside);
+
+            var bare = Path.Combine(f.Root, "Desktop", "bare");
+            Manifest(bare, new { title = "Bare", package_version = "1.0", builder = "Microsoft Flight Simulator 2024" }, layout: false);
+            Check.Equal(Fit.Unusable, Verdict.On(look.Look(bare).Mods.Single().Mod).Fit);
+        }),
+        ("drop: looks into a zip without unpacking it", f =>
+        {
+            var room = Path.Combine(f.Env.Data, "looks");
+            var look = new Inspector(room, f.Library.Root, f.Install.Community);
+            var manifest = """{"title":"Small field","creator":"x","content_type":"SCENERY","package_version":"2.0","minimum_game_version":"1.9.24","builder":"Microsoft Flight Simulator 2024"}""";
+            var layout = """{"content":[{"path":"scenery/big.bgl","size":5000000},{"path":"ContentInfo/small-field/Thumbnail.jpg","size":3}]}""";
+            var zip = Pack(f.Root, "field.zip", ("pack/small-field/manifest.json", manifest), ("pack/small-field/layout.json", layout), ("pack/small-field/scenery/big.bgl", "x"), ("pack/small-field/ContentInfo/small-field/Thumbnail.jpg", "jpg"), ("__MACOSX/pack/manifest.json", "{}"));
+            var found = look.Look(zip).Mods.Single();
+            Check.Equal(("pack/small-field", "small-field", "Small field", 5000003L, Fit.Good), (found.Inside, found.Mod.Id, found.Mod.Title, found.Mod.Size, Verdict.On(found.Mod).Fit));
+            Check.True(File.Exists(found.Mod.Thumb), "its picture is there to show");
+            Check.Equal(0, Directory.EnumerateFiles(room, "*.bgl", SearchOption.AllDirectories).Count());
+            Check.Equal(found.Inside, Inspector.Of(f.Installer.Stage(zip, [])).Mods.Single().Inside);
+            look.Forget();
+            Check.False(Directory.Exists(room));
+
+            // Packed without its own folder.
+            var loose = Pack(f.Root, "loose-field.zip", ("manifest.json", manifest), ("layout.json", layout));
+            Check.Equal("loose-field", look.Look(loose).Mods.Single().Inside);
+            Check.Equal("loose-field", f.Installer.Stage(loose, []).Packages.Single().Info.Id);
+            // Several versions of one mod.
+            var both = Pack(f.Root, "both.zip", ("4k/small-field/manifest.json", manifest), ("8k/small-field/manifest.json", manifest));
+            Check.Equal("4k/small-field,8k/small-field", string.Join(",", look.Look(both).Mods.Select(m => m.Inside)));
+            // An archive in an archive has to be unpacked to know.
+            var outer = Pack(f.Root, "outer-drop.zip", ("files/inner.7z", "x"));
+            Check.Equal((true, false), (look.Look(outer).CanInstall, look.Look(outer).IsSure));
+            look.Forget();
+        }),
+        ("drop: turns away what isn't a mod, and says why", f =>
+        {
+            var look = new Inspector(Path.Combine(f.Env.Data, "looks"), f.Library.Root, f.Install.Community);
+            void No(string source, string why)
+            {
+                var seen = look.Look(source);
+                Check.True(seen.Refusal?.Contains(why) == true, $"{Path.GetFileName(source)}: {seen.Refusal ?? "it would be installed"}");
+            }
+            var folder = Path.Combine(f.Root, "Desktop");
+            Directory.CreateDirectory(Path.Combine(folder, "nothing"));
+            File.WriteAllText(Path.Combine(folder, "setup.exe"), "x");
+            File.WriteAllText(Path.Combine(folder, "notes.txt"), "x");
+            File.WriteAllText(Path.Combine(folder, "view.png"), "x");
+            File.WriteAllText(Path.Combine(folder, "half.zip"), "PK, and then the connection dropped");
+            No(Path.Combine(folder, "setup.exe"), "a program");
+            No(Path.Combine(folder, "notes.txt"), "isn't a mod");
+            No(Path.Combine(folder, "view.png"), "a picture");
+            No(Path.Combine(folder, "half.zip"), "damaged");
+            No(Path.Combine(folder, "nothing"), "empty");
+            No(Path.Combine(folder, "gone"), "isn't there");
+            No(Path.GetPathRoot(f.Root)!, "whole drive");
+            No(f.Library.Root, "Feather folder itself");
+            No(f.Root, "Feather folder itself");
+            No(f.Install.Community, "Community folder");
+            No(f.Get("alpine-airport-lowi").Path, "already in your library");
+            No(Pack(f.Root, "xplane.zip", ("Plane/plane.acf", "x"), ("Plane/objects/a.obj", "x")), "X-Plane");
+            No(Pack(f.Root, "fsx.zip", ("SimObjects/Airplanes/Old/aircraft.cfg", "x"), ("SimObjects/Airplanes/Old/model/old.mdl", "x")), "FSX");
+            No(Pack(f.Root, "source.zip", ("repo-main/PackageDefinitions/a.xml", "x"), ("repo-main/PackageSources/a.bgl", "x")), "source of a mod");
+            No(Pack(f.Root, "tool.zip", ("Tool/Tool.exe", "x"), ("Tool/readme.txt", "x")), "holds a program");
+            No(Pack(f.Root, "extension.zip", ("manifest.json", """{"name":"Clock","manifest_version":3}"""), ("a.js", "x")), "not one from Flight Simulator");
+            No(Pack(f.Root, "many.zip", [.. Enumerable.Range(0, 12).Select(i => ($"{i}.zip", "x"))]), "12 archives");
+            // A folder that is far too large to be one mod is given up on, instead of searched for minutes.
+            var wide = Path.Combine(f.Root, "wide");
+            for (var i = 0; i < 60; i++) Directory.CreateDirectory(Path.Combine(wide, i.ToString()));
+            look = new Inspector(Path.Combine(f.Env.Data, "looks"), f.Library.Root, f.Install.Community) { MostFolders = 50 };
+            No(wide, "too much");
+        }),
         ("flights: compares a crash with the last good flight", f =>
         {
             var log = new Logbook(f.Env);

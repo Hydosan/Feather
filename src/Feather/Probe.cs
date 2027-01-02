@@ -264,7 +264,7 @@ internal static partial class Probe
             var install = model.Install(Path.Combine(root, "two.zip"));
             while (model.Sheet is null) await Task.Delay(50);
             await Shot("4-pick");
-            Check("only one of two variants is ticked", ((PickSheet)model.Sheet).Items.Count(i => i.Chosen) == 1);
+            Check("only one of two variants is ticked", ((InstallSheet)model.Sheet).Items.Count(i => i.Chosen) == 1);
             model.Sheet.Result.TrySetResult(true);
             await install;
             Check("the archive was installed and turned on", model.Addons.Any(a => a.Addon.Id == "test-two" && a.IsOn));

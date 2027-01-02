@@ -184,7 +184,7 @@ public partial class LibraryPage : UserControl
     {
         var dialog = new OpenFileDialog { Title = "Install mods", Filter = "Mod archives|*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz", Multiselect = true };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        foreach (var file in dialog.FileNames) await _model.Install(file);
+        await _model.Receive(dialog.FileNames);
     }
 
     private void GetMods(object sender, RoutedEventArgs e) => _model.Screen = Screen.Browse;

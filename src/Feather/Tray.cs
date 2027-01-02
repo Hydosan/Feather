@@ -19,7 +19,7 @@ public sealed partial class Tray : IDisposable
         _window = window;
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) App.ShowWindow(); };
         _icon.MouseUp += (_, e) => { if (e.Button == Forms.MouseButtons.Right) OpenMenu(); };
-        _icon.BalloonTipClicked += (_, _) => App.ShowWindow();
+        _icon.BalloonTipClicked += (_, _) => { App.ShowWindow(); _clicked?.Invoke(); };
         UseLook();
         _icon.Visible = true;
     }
@@ -32,7 +32,13 @@ public sealed partial class Tray : IDisposable
         old?.Dispose();
     }
 
-    public void Tell(string title, string text) => _icon.ShowBalloonTip(6000, title, text, Forms.ToolTipIcon.None);
+    private Action? _clicked;
+
+    public void Tell(string title, string text, Action? clicked = null)
+    {
+        _clicked = clicked;
+        _icon.ShowBalloonTip(6000, title, text, Forms.ToolTipIcon.None);
+    }
 
     private void OpenMenu()
     {

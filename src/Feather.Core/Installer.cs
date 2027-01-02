@@ -34,6 +34,14 @@ public sealed class Installer(Library library)
             else
                 throw new InvalidDataException($"{Path.GetFileName(source)} isn't a mod archive. Feather can install zip, 7z and rar files, or a folder.");
 
+            if (Library.IsPackage(folder))
+            {
+                // The files were packed without their folder, so the archive's name has to do.
+                var wrapped = Path.Combine(StagingRoot, Path.GetFileName(folder) + "w");
+                Directory.Move(folder, wrapped);
+                Directory.CreateDirectory(folder);
+                Directory.Move(wrapped, Path.Combine(folder, Path.GetFileNameWithoutExtension(source)));
+            }
             var found = Library.FindPackages(folder, 8).ToList();
             if (found.Count == 0)
             {
@@ -179,7 +187,10 @@ public sealed class Installer(Library library)
         Tar(["-xvf", archive, "-C", folder], () => progress?.Report(Math.Min(1, ++done / (double)Math.Max(1, entries))));
     }
 
-    private static List<string> Tar(string[] args, Action? onLine)
+    /// <summary>The names of the files in an archive, without unpacking it.</summary>
+    internal static List<string> NamesIn(string archive, CancellationToken cancel) => Tar(["-tf", archive], null, cancel);
+
+    private static List<string> Tar(string[] args, Action? onLine, CancellationToken cancel = default)
     {
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe"), args)
         {
@@ -200,7 +211,8 @@ public sealed class Installer(Library library)
         };
         tar.BeginOutputReadLine();
         tar.BeginErrorReadLine();
-        tar.WaitForExit();
+        using (cancel.Register(() => { try { tar.Kill(); } catch (InvalidOperationException) { /* It just finished. */ } })) tar.WaitForExit();
+        cancel.ThrowIfCancellationRequested();
         if (tar.ExitCode == 0) return output;
         var reason = messages.LastOrDefault(m => !m.Contains("Error exit delayed")) ?? "";
         throw new InvalidDataException(reason.Contains("encrypt", StringComparison.OrdinalIgnoreCase) || reason.Contains("passphrase", StringComparison.OrdinalIgnoreCase)

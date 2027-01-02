@@ -10,7 +10,8 @@ public sealed partial class AppModel
 {
     /// <summary>Feather's own version, from the build.</summary>
     public static string Version { get; } = Assembly.GetExecutingAssembly().GetName().Version!.ToString(3);
-    private static string? Repo => Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "FeatherRepo")?.Value;
+    private static string? Repo => Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "FeatherRepo")?.Value ?? RepoInTest;
+    internal static string? RepoInTest { get; set; }
     public string VersionLine => $"Feather {Version} isn't affiliated with Microsoft, Asobo Studio or any mod site.";
 
     // --- By the clock ---
@@ -153,41 +154,146 @@ public sealed partial class AppModel
     // --- Newer versions of Feather ---
 
     private readonly SelfUpdate _self;
-    public bool CanUpdateItself => _self.IsSetUp;
-    public Release? NewFeather { get; private set { if (Set(ref field, value)) Raise(nameof(SelfLine)); } }
-    private bool _selfChecked;
-    public string SelfLine => NewFeather is { } release ? $"Feather {release.Version} is out. You have {Version}." : _selfChecked ? $"You have {Version}, and nothing newer is out." : $"You have {Version}. Feather looks for a newer one each time it starts.";
+    private DateTime? _selfChecked;
+    private readonly System.Windows.Threading.DispatcherTimer _selfWatch = new() { Interval = TimeSpan.FromHours(3) };
 
-    private async Task CheckSelf()
+    /// <summary>This copy knows its own GitHub project.</summary>
+    public bool CanUpdateItself => _self.IsSetUp;
+    /// <summary>The setup program put this copy here, so an update can replace it on the spot.</summary>
+    public static bool IsInstalled { get; } = File.Exists(Path.Combine(AppContext.BaseDirectory, "installed.txt"));
+    public string SelfPage => _self.Page;
+
+    /// <summary>A newer Feather, while there is one.</summary>
+    public Release? NewFeather { get; private set { if (Set(ref field, value)) RaiseSelf(); } }
+    public bool HasNewFeather => NewFeather is not null;
+    public bool IsUpdatingItself { get; private set { if (Set(ref field, value)) RaiseSelf(); } }
+    public bool IsCheckingItself { get; private set { if (Set(ref field, value)) RaiseSelf(); } }
+    public double SelfProgress { get; private set => Set(ref field, value); } = -1;
+    public string SelfLabel => NewFeather is { } release ? $"Update to {release.Version}" : "";
+    public string SelfTitle => NewFeather is { } release ? $"Feather {release.Version} is out" : $"Feather {Version}";
+    public string SelfLine => !_self.IsSetUp ? "This copy was built from source, so it doesn't look for updates."
+        : IsCheckingItself ? "Looking for a newer version"
+        : NewFeather is { } release ? $"You have {Version}. The update is {Files.Size(release.Size)}."
+        : _selfChecked is { } at ? $"Nothing newer is out. Checked {FlightRow.Day(at)} at {at.ToLocalTime():HH:mm}."
+        : ChecksSelf ? "Feather looks for a newer version when it starts and every few hours." : "Feather only looks when you ask.";
+
+    private void RaiseSelf()
     {
-        if (!_self.IsSetUp || !ChecksUpdates) return;
+        foreach (var name in new[] { nameof(HasNewFeather), nameof(SelfLabel), nameof(SelfTitle), nameof(SelfLine), nameof(IsUpdatingItself) }) Raise(name);
+    }
+
+    public bool ChecksSelf
+    {
+        get => _state.ChecksSelf;
+        set
+        {
+            _state.ChecksSelf = value;
+            _state.Save(_env);
+            Raise();
+            RaiseSelf();
+            if (value) _ = CheckSelf();
+        }
+    }
+
+    /// <summary>Notices that Feather was just updated, then looks for the next version now and every few hours.</summary>
+    private async Task WatchSelf()
+    {
+        var before = _state.RanVersion;
+        if (before != Version)
+        {
+            _state.RanVersion = Version;
+            _state.Save(_env);
+        }
+        if (!_self.IsSetUp) return;
+        _selfWatch.Tick += async (_, _) => { if (ChecksSelf) await CheckSelf(); };
+        _selfWatch.Start();
+        if (ChecksSelf) await CheckSelf();
+        if (before is not null && Versions.Newer(before, Version) == true) Say($"Feather was updated from {before} to {Version}.", "What's new", () => _ = ShowNews());
+    }
+
+    /// <summary>Asks GitHub for the newest Feather.</summary>
+    /// <param name="asked">Someone pressed the button, so ask again even if the last answer is recent, and say what came of it.</param>
+    public async Task CheckSelf(bool asked = false)
+    {
+        if (!_self.IsSetUp || IsCheckingItself || IsUpdatingItself) return;
+        IsCheckingItself = true;
         try
         {
-            NewFeather = await _self.Newer();
-            _selfChecked = true;
-            Raise(nameof(SelfLine));
+            NewFeather = await _self.Newer(asked ? TimeSpan.Zero : TimeSpan.FromHours(1));
+            _selfChecked = DateTime.UtcNow;
+            if (NewFeather is not { } release || _state.ToldVersion == release.Version) return;
+            _state.ToldVersion = release.Version;
+            _state.Save(_env);
+            if (Sheet is null) Say($"Feather {release.Version} is out.", "See what's new", () => _ = ShowUpdate());
+            App.Announce($"Feather {release.Version} is out", "Click here to see what's new and update.", () => _ = ShowUpdate());
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { /* Next time. */ }
+        catch (Exception e) when (e is IOException or InvalidDataException or System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            if (asked) Say(Explain(e), failed: true); // Otherwise it's tried again later.
+        }
+        finally
+        {
+            IsCheckingItself = false;
+        }
     }
+
+    /// <summary>Shows what the newer version brings, with the button that installs it.</summary>
+    public async Task ShowUpdate()
+    {
+        if (NewFeather is { } release) await Ask(new FeatherSheet(release, this, isNew: true));
+    }
+
+    /// <summary>Shows what this version brought.</summary>
+    public Task ShowNews() => Try(async () =>
+    {
+        if (await _self.Newest(TimeSpan.FromDays(1)) is { } release && release.Version == Version) await Ask(new FeatherSheet(release, this, isNew: false));
+        else OpenPage(_self.Page + "/releases");
+    });
+
+    /// <summary>What was handed to the setup program, for the window check.</summary>
+    internal string? Handed { get; private set; }
 
     /// <summary>Downloads the setup program, checks it, and hands over to it. Returns whether Feather should close.</summary>
     public async Task<bool> UpdateSelf()
     {
-        if (NewFeather is not { } release) return false;
-        var job = Begin($"Downloading Feather {release.Version}");
+        if (NewFeather is not { } release || IsUpdatingItself) return false;
+        (SelfProgress, IsUpdatingItself) = (0, true);
         try
         {
-            var setup = await _self.Download(release, new Progress<double>(p => job.Progress = p));
+            var setup = await _self.Download(release, new Progress<double>(p => SelfProgress = p));
+            SelfProgress = -1;
             // A copy that the setup program put here is replaced on the spot. Any other copy gets a proper install, which asks first.
             var here = AppContext.BaseDirectory.TrimEnd('\\');
-            var how = File.Exists(Path.Combine(here, "installed.txt")) ? $"/update /wait:{Environment.ProcessId} \"/to:{here}\"" : $"/wait:{Environment.ProcessId}";
+            var how = IsInstalled ? $"/update /wait:{Environment.ProcessId} \"/to:{here}\"" : $"/wait:{Environment.ProcessId}";
+            if (_env.IsTest)
+            {
+                Handed = $"{setup} {how}";
+                return false;
+            }
             using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(setup, how) { UseShellExecute = true });
             return true;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or TaskCanceledException or System.ComponentModel.Win32Exception)
         {
-            Fail(job, Explain(e));
+            Say(Explain(e), failed: true);
             return false;
         }
+        finally
+        {
+            IsUpdatingItself = false;
+        }
     }
+}
+
+/// <summary>A version of Feather and what it brings.</summary>
+public sealed class FeatherSheet(Release release, AppModel model, bool isNew) : Sheet
+{
+    public AppModel Model => model;
+    public bool IsNew => isNew;
+    public string Title => isNew ? $"Feather {release.Version} is out" : $"New in Feather {release.Version}";
+    public string Text => isNew ? $"You have {AppModel.Version}. Your mods, presets and settings stay as they are." : $"Out since {release.Published.ToLocalTime():d MMMM yyyy}.";
+    public string News => release.ShortNews.Length > 0 ? release.ShortNews : "No notes were written for this version.";
+    /// <summary>A copy from somewhere else can't be replaced in place.</summary>
+    public string? Note => !isNew || AppModel.IsInstalled ? null : "This copy wasn't put here by the setup program, so that opens next and asks where Feather should live. After that, updates need one click.";
+    public string Yes => $"Update, {Files.Size(release.Size)}";
 }

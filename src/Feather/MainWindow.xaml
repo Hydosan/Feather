@@ -155,28 +155,84 @@
             </StackPanel>
         </DataTemplate>
 
-        <DataTemplate DataType="{x:Type app:PickSheet}">
-            <StackPanel Width="540">
-                <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
-                <TextBlock Text="Some downloads hold several versions of one mod. Pick the ones you want." Style="{StaticResource Quiet}" Margin="0,6,0,12"/>
-                <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding Items}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <CheckBox IsChecked="{Binding Chosen}" Margin="4,8">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}"/>
-                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Quiet}"/>
-                                    </StackPanel>
-                                </CheckBox>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-                    <Button Content="Cancel" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
-                    <Button Content="Install" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
+        <!-- Before anything is installed: what it is, in its own picture, and whether it's for this sim. -->
+        <DataTemplate DataType="{x:Type app:InstallSheet}">
+            <StackPanel Width="520">
+                <StackPanel DataContext="{Binding One}" Visibility="{Binding Converter={StaticResource Any}}">
+                    <ui:AddonArt Picture="{Binding Picture}" Blank="{DynamicResource Hover}" Mark="{DynamicResource MarkUp}" KeepsLogos="True" Radius="12" Height="230"/>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}" FontSize="22" Margin="0,16,0,0"/>
+                    <TextBlock Style="{StaticResource Quiet}"><Run Text="{Binding By, Mode=OneWay}"/><LineBreak/><Run Text="{Binding Facts, Mode=OneWay}"/></TextBlock>
+                    <Border Background="{DynamicResource Hover}" BorderBrush="{DynamicResource Rim}" BorderThickness="1" CornerRadius="10" Padding="13,11" Margin="0,14,0,0">
+                        <DockPanel>
+                            <ui:Sign Mood="{Binding Mood}" Width="24" Height="24" Margin="0,0,12,0" VerticalAlignment="Top"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Verdict.Title}" Style="{StaticResource Strong}"/>
+                                <TextBlock Text="{Binding Verdict.Text}" Style="{StaticResource Quiet}" Visibility="{Binding Verdict.Text, Converter={StaticResource Any}}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <TextBlock Text="{Binding Change}" Style="{StaticResource Body}" Margin="0,12,0,0" Visibility="{Binding Change, Converter={StaticResource Any}}"/>
+                    <TextBlock Text="{Binding Will}" Style="{StaticResource Quiet}" Margin="0,12,0,0"/>
                 </StackPanel>
+                <StackPanel Visibility="{Binding One, Converter={StaticResource Any}, ConverterParameter=none}">
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}"/>
+                    <TextBlock Text="{Binding Text}" Style="{StaticResource Quiet}" Margin="0,4,0,10" Visibility="{Binding HasList, Converter={StaticResource Show}}"/>
+                    <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=330}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-14,0">
+                        <ItemsControl ItemsSource="{Binding Items}" Focusable="False" Margin="0,0,14,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding Chosen}" Margin="2,5" AutomationProperties.Name="{Binding Title}">
+                                        <DockPanel Margin="4,0,0,0" Width="462">
+                                            <ui:AddonArt Picture="{Binding Picture}" Blank="{DynamicResource Hover}" Mark="{DynamicResource MarkUp}" Radius="8" Width="84" Height="48" Margin="0,0,12,0"/>
+                                            <ui:Sign DockPanel.Dock="Right" Mood="{Binding Mood}" Width="20" Height="20" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="{Binding Verdict.Title}"/>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}"/>
+                                                <TextBlock Text="{Binding Short}" Style="{StaticResource Quiet}" FontSize="13" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Short}"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+                <ItemsControl ItemsSource="{Binding Refused}" Focusable="False" Margin="0,10,0,0" Visibility="{Binding Refused.Count, Converter={StaticResource Any}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,5">
+                                <ui:Sign Mood="No" Width="24" Height="24" Margin="0,1,12,0" VerticalAlignment="Top"/>
+                                <StackPanel><TextBlock Text="{Binding Name}" Style="{StaticResource Strong}"/><TextBlock Text="{Binding Why}" Style="{StaticResource Quiet}"/></StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                    <Button Content="Cancel" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True" Visibility="{Binding HasAny, Converter={StaticResource Show}}"/>
+                    <Button Content="{Binding Yes}" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="{Binding HasAny}" IsEnabled="{Binding CanGo}" Visibility="{Binding HasAny, Converter={StaticResource Show}}"/>
+                    <Button Content="Close" Style="{StaticResource Primary}" Click="SheetNo" IsCancel="True" Visibility="{Binding HasAny, Converter={StaticResource Hide}}"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- A newer Feather, or what the last update brought. -->
+        <DataTemplate DataType="{x:Type app:FeatherSheet}">
+            <StackPanel Width="500">
+                <DockPanel>
+                    <Viewbox Height="46" Margin="2,2,18,0" VerticalAlignment="Top"><Path Data="{StaticResource Feather}" Fill="{DynamicResource Ink}"/></Viewbox>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}" FontSize="22"/>
+                        <TextBlock Text="{Binding Text}" Style="{StaticResource Quiet}"/>
+                    </StackPanel>
+                </DockPanel>
+                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=330}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,18,-14,0">
+                    <TextBlock Text="{Binding News}" Style="{StaticResource Body}" TextWrapping="Wrap" LineHeight="23" Margin="0,0,14,0"/>
+                </ScrollViewer>
+                <TextBlock Text="{Binding Note}" Style="{StaticResource Quiet}" Margin="0,16,0,0" Visibility="{Binding Note, Converter={StaticResource Any}}"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0" Visibility="{Binding IsNew, Converter={StaticResource Show}}">
+                    <Button Content="Not now" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
+                    <ui:FillButton Content="{Binding Yes}" BusyLabel="Downloading" IsBusy="{Binding Model.IsUpdatingItself}" Progress="{Binding Model.SelfProgress}" Click="UpdateFeather" Margin="8,0,0,0" MinWidth="150" IsDefault="True"/>
+                </StackPanel>
+                <Button Content="Close" Style="{StaticResource Primary}" Click="SheetYes" IsCancel="True" HorizontalAlignment="Right" Margin="0,20,0,0" Visibility="{Binding IsNew, Converter={StaticResource Hide}}"/>
             </StackPanel>
         </DataTemplate>
 
@@ -293,6 +349,8 @@
                 <ListBoxItem Content="Tools"/>
             </ui:SegmentBar>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,6,0" VerticalAlignment="Center">
+                <!-- There is a newer Feather. It stays here until it's installed. -->
+                <ui:FillButton x:Name="UpdatePill" Content="{Binding SelfLabel}" BusyLabel="Updating" IsBusy="{Binding IsUpdatingItself}" Progress="{Binding SelfProgress}" Click="OpenUpdate" FontSize="13" Padding="13,5" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="See what's new and update" Visibility="{Binding HasNewFeather, Converter={StaticResource Show}}"/>
                 <Button Style="{StaticResource Caption}" FontSize="15" Content="&#xE713;" Click="OpenSettings" ToolTip="Settings" AutomationProperties.Name="Settings" Margin="0,0,10,0"/>
                 <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="Minimise" AutomationProperties.Name="Minimise"/>
                 <Button x:Name="MaximiseButton" Style="{StaticResource Caption}" Content="&#xE922;" Click="Maximise" AutomationProperties.Name="Maximise"/>
@@ -340,11 +398,20 @@
             </ItemsControl>
         </Border>
 
-        <Grid x:Name="DropHint" Grid.RowSpan="3" Background="{DynamicResource Bg}" Opacity="0" IsHitTestVisible="False">
-            <Rectangle Margin="24" RadiusX="12" RadiusY="12" Stroke="{DynamicResource Ink}" StrokeThickness="2" StrokeDashArray="4 4"/>
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="Drop to install" Style="{StaticResource Title}" HorizontalAlignment="Center"/>
-                <TextBlock Text="Zip, 7z and rar files, or a folder" Style="{StaticResource Quiet}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+        <!-- While something is dragged over the window: what it is, and whether letting go installs it. -->
+        <Grid x:Name="DropHint" Grid.RowSpan="3" Opacity="0" Visibility="Collapsed" Background="Transparent" Panel.ZIndex="2">
+            <Border Background="{DynamicResource Bg}" Opacity="0.975"/>
+            <Rectangle x:Name="DropFrame" Margin="22" RadiusX="16" RadiusY="16" Stroke="{DynamicResource Muted}" StrokeThickness="2" StrokeDashArray="5 5"/>
+            <StackPanel x:Name="DropCard" VerticalAlignment="Center" HorizontalAlignment="Center" Width="460" RenderTransformOrigin="0.5,0.5">
+                <StackPanel.RenderTransform><ScaleTransform x:Name="DropScale"/></StackPanel.RenderTransform>
+                <ui:AddonArt Picture="{Binding Picture}" Blank="{DynamicResource Panel}" Mark="{DynamicResource MarkUp}" KeepsLogos="True" Radius="14" Width="330" Height="186"/>
+                <TextBlock Text="{Binding Title}" Style="{StaticResource Title}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,20,0,0"/>
+                <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" FontSize="15" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxHeight="44" Margin="0,4,0,0"/>
+                <Grid HorizontalAlignment="Center" Margin="0,12,0,0" MinHeight="24">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <ui:Sign Mood="{Binding Mood}" Width="20" Height="20" Margin="0,1,9,0" VerticalAlignment="Top" Visibility="{Binding HasVerdict, Converter={StaticResource Show}}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Quiet}" VerticalAlignment="Center"/>
+                </Grid>
             </StackPanel>
         </Grid>
 

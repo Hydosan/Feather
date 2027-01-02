@@ -103,7 +103,7 @@ public sealed partial class AppModel : Observable
         if (ChecksUpdates) _ = CheckUpdates();
         _ = FillHome();
         _ = FindStudios();
-        _ = CheckSelf();
+        _ = WatchSelf();
     }
 
     private async Task Open(Env env, Action<double, string>? step = null)
@@ -122,6 +122,7 @@ public sealed partial class AppModel : Observable
         Action<string> recycle = env.IsTest ? Files.DeleteTree : Files.Recycle;
         _library = new Library(_install, _state.LibraryPath ?? Sim.DefaultLibrary(env, _install), _state, recycle);
         _installer = new Installer(_library);
+        _inspector = new Inspector(Path.Combine(env.Data, "looks"), _library.Root, _install?.Community);
         _cleaner.Library = _library.Root;
         // Whatever was removed last time had its chance to come back.
         await Try(() => Locked(_library.ClearAside));
@@ -391,7 +392,9 @@ public sealed partial class AppModel : Observable
     // --- Installing ---
 
     /// <summary>Installs from an archive or folder. Returns the folder names of what was installed.</summary>
-    public async Task<IReadOnlyList<string>> Install(string source, JobRow? job = null)
+    /// <param name="staged">The same thing, when it's already unpacked.</param>
+    /// <param name="wanted">The mods in it that were already confirmed, by their place inside. Null installs the only one, and asks when there are more.</param>
+    public async Task<IReadOnlyList<string>> Install(string source, JobRow? job = null, Staged? staged = null, IReadOnlySet<string>? wanted = null)
     {
         if (_installer is null)
         {
@@ -402,32 +405,26 @@ public sealed partial class AppModel : Observable
         job ??= Begin(name);
         job.Text = $"Unpacking {name}";
         job.Progress = 0;
-        Staged? staged = null;
         try
         {
             var current = Addons.Select(r => r.Addon).ToList();
             var progress = new Progress<double>(p => job.Progress = p);
-            if (!HasSim && _state.LibraryPath is null)
+            HoldPlace();
+            staged ??= await Locked(() => _installer.Stage(source, current, progress));
+            string PlaceOf(StagedPackage package) => Path.GetRelativePath(staged.Folder, package.Path).Replace('\\', '/');
+            var asked = wanted is not null;
+            if (wanted is null && staged.Packages.Count > 1)
             {
-                // The sim decides where the library goes by default, so hold on to the place chosen without it.
-                _state.LibraryPath = _library!.Root;
-                _state.Save(_env);
+                var sheet = SheetFor([Inspector.Of(staged)]);
+                asked = await Ask(sheet);
+                wanted = asked ? sheet.Items.Where(i => i.Chosen).Select(i => i.Found.Inside).ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string>();
             }
-            staged = await Locked(() => _installer.Stage(source, current, progress));
-            var chosen = staged.Packages;
-            if (staged.Packages.Count > 1)
+            IReadOnlyList<StagedPackage> chosen = [.. staged.Packages.Where(p => wanted?.Contains(PlaceOf(p)) != false).DistinctBy(p => p.Info.Id, StringComparer.OrdinalIgnoreCase)];
+            if (chosen.Count == 0)
             {
-                // Variants often share a folder name, and only one of those can be installed.
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var sheet = new PickSheet(name, [.. staged.Packages.Select(p => new PickItem(p, seen.Add(p.Info.Id)))]);
-                var go = await Ask(sheet);
-                chosen = [.. sheet.Items.Where(i => i.Chosen).Select(i => i.Package).DistinctBy(p => p.Info.Id, StringComparer.OrdinalIgnoreCase)];
-                if (!go || chosen.Count == 0)
-                {
-                    await Locked(() => _installer.Discard(staged.Folder));
-                    Jobs.Remove(job);
-                    return [];
-                }
+                await Locked(() => _installer.Discard(staged.Folder));
+                Jobs.Remove(job);
+                return [];
             }
             job.Text = $"Installing {name}";
             job.Progress = -1;
@@ -445,7 +442,7 @@ public sealed partial class AppModel : Observable
             Finish(job, !HasSim ? $"Added {(chosen.Count > 1 ? $"{chosen.Count} mods" : chosen[0].Info.Title)} to your library, ready for when Flight Simulator is on this PC."
                 : chosen.Count > 1 ? $"Installed {chosen.Count} mods and turned them on."
                 : chosen[0].Replaces ? $"Updated {chosen[0].Info.Title} from {chosen[0].ReplacesVersion} to {chosen[0].Info.Version}."
-                : $"Installed {chosen[0].Info.Title} and turned it on.", "Show", () =>
+                : $"Installed {chosen[0].Info.Title} and turned it on.{(!asked && chosen[0].Info.For == BuiltFor.Fs2020 ? " It was made for FS2020, so try it before a long flight." : "")}", "Show", () =>
             {
                 Kind = Kinds[0];
                 Filter = Filters[0];

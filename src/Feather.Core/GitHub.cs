@@ -32,7 +32,8 @@ public sealed record Release(string Version, DateTime Published, string File, st
 /// </summary>
 public sealed partial class GitHub(Env env)
 {
-    public static readonly HttpClient Http = CreateClient();
+    /// <summary>The one connection everything uses. Checks put their own in its place, so they never go online.</summary>
+    public static HttpClient Http { get; set; } = CreateClient();
     private readonly Lock _writing = new();
 
     public async Task<string> Read(string path, string name, TimeSpan keep, CancellationToken cancel = default)
@@ -67,8 +68,8 @@ public sealed partial class GitHub(Env env)
         return json;
     }
 
-    public Task<string> LatestJson(string repo, CancellationToken cancel = default) =>
-        Read($"repos/{repo}/releases/latest", repo.Replace('/', '-'), TimeSpan.FromHours(6), cancel);
+    public Task<string> LatestJson(string repo, CancellationToken cancel = default, TimeSpan? keep = null) =>
+        Read($"repos/{repo}/releases/latest", repo.Replace('/', '-'), keep ?? TimeSpan.FromHours(6), cancel);
 
     /// <summary>One release by its tag, for projects that keep a separate one for each sim. Null means the newest.</summary>
     public Task<string> ReleaseJson(string repo, string? tag, CancellationToken cancel = default) => tag is null ? LatestJson(repo, cancel) :
@@ -203,7 +204,7 @@ public sealed partial class GitHub(Env env)
     private static HttpClient CreateClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) };
-        http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Feather", "0.3"));
+        http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Feather", typeof(GitHub).Assembly.GetName().Version!.ToString(2)));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*", 0.5));
         return http;

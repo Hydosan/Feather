@@ -61,6 +61,7 @@ public partial class App : Application
         var env = Env.Real(data);
 #if DEBUG
         if (Option("--root") is { } root) env = Env.Under(root); // The window check never touches the real profile.
+        AppModel.RepoInTest = Option("--repo");
         if (Option("--scale") is { } larger) AppModel.TextScaleInTest = double.Parse(larger, System.Globalization.CultureInfo.InvariantCulture);
         _contrast = Option("--theme") == "Contrast" ? true : null;
 #endif
@@ -177,6 +178,12 @@ public partial class App : Application
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();
         if (first) _ = window.Welcome();
+    }
+
+    /// <summary>Says something by the clock when the window isn't there to say it.</summary>
+    public static void Announce(string title, string text, Action clicked)
+    {
+        if (Current.MainWindow is not { IsVisible: true }) ((App)Current)._tray?.Tell(title, text, clicked);
     }
 
     public static void WentAway()

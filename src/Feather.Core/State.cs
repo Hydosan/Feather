@@ -79,6 +79,12 @@ public sealed class State
     /// <summary>File mods in a folder for each kind.</summary>
     public bool SortsMods { get; set; } = true;
     public bool ChecksUpdates { get; set; } = true;
+    /// <summary>Looks for newer versions of Feather itself.</summary>
+    public bool ChecksSelf { get; set; } = true;
+    /// <summary>The newer Feather that was announced, so it happens once.</summary>
+    public string? ToldVersion { get; set; }
+    /// <summary>The version that ran last, to notice an update.</summary>
+    public string? RanVersion { get; set; }
     public Dictionary<string, ModChoice> Mods { get; set; } = [];
     public Dictionary<string, ToolChoice> Tools { get; set; } = [];
     public bool BlocksAds { get; set; } = true;

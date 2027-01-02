@@ -40,6 +40,9 @@ public sealed class Addon
     public string Creator { get; init; } = "";
     public string Version { get; init; } = "";
     public string MinSim { get; init; } = "";
+    public BuiltFor For { get; init; }
+    /// <summary>It has a manifest.json, but not one from a flight simulator.</summary>
+    public bool IsForeign { get; init; }
     public long Size { get; init; }
     public int Files { get; init; }
     public DateTime Modified { get; init; }
@@ -62,7 +65,7 @@ public sealed class Addon
         {
             Id = Id, Path = Path, Place = place, Enabled = enabled, Creator = Creator, Version = Version,
             Kind = choice?.Kind ?? Kind, Title = choice?.Name is { Length: > 0 } name ? name : Title, OwnKind = Kind, OwnTitle = Title,
-            MinSim = MinSim, Size = Size, Files = Files, Modified = Modified, Thumb = Thumb, Contents = Contents, Entry = entry, Needs = Needs, Airframes = Airframes, Paints = Paints,
+            MinSim = MinSim, For = For, IsForeign = IsForeign, Size = Size, Files = Files, Modified = Modified, Thumb = Thumb, Contents = Contents, Entry = entry, Needs = Needs, Airframes = Airframes, Paints = Paints,
         };
         copy.Problems.AddRange(Problems);
         return copy;
@@ -94,7 +97,7 @@ public sealed partial class Library(SimInstall? install, string root, State stat
     private string HomeFor(string id, AddonKind kind) => state.SortsMods ? System.IO.Path.Combine(Root, FolderName(kind), id) : System.IO.Path.Combine(Root, id);
 
     /// <summary>A package as the person set it up before, so an update keeps its name and place.</summary>
-    internal Addon Chosen(Addon addon) => addon.As(addon.Place, addon.Enabled, state.Mods.GetValueOrDefault(addon.Id), addon.Entry);
+    public Addon Chosen(Addon addon) => addon.As(addon.Place, addon.Enabled, state.Mods.GetValueOrDefault(addon.Id), addon.Entry);
 
     public const string ToolsFolder = "Tools";
 
@@ -215,7 +218,8 @@ public sealed partial class Library(SimInstall? install, string root, State stat
     public static bool IsPackage(string dir) => File.Exists(System.IO.Path.Combine(dir, "manifest.json"));
 
     private static IEnumerable<string> Children(string? dir) => Directory.Exists(dir)
-        ? Directory.EnumerateDirectories(dir).Where(d => !System.IO.Path.GetFileName(d).StartsWith('.')).Select(System.IO.Path.GetFullPath)
+        ? Directory.EnumerateDirectories(dir).Where(d => System.IO.Path.GetFileName(d) is var name && !name.StartsWith('.') && name != "__MACOSX") // Macs leave a shadow copy in their zips.
+            .Select(System.IO.Path.GetFullPath)
         : [];
 
     private static Addon Broken(string link, string target)
@@ -241,6 +245,7 @@ public sealed partial class Library(SimInstall? install, string root, State stat
         var problems = new List<Problem>();
         var id = System.IO.Path.GetFileName(path);
         string title = id, creator = "", version = "", minSim = "", type = "";
+        var built = BuiltFor.Unsaid;
         long size = 0;
         var needs = new List<string>();
 
@@ -255,6 +260,7 @@ public sealed partial class Library(SimInstall? install, string root, State stat
                 version = Text(m, "package_version");
                 minSim = Text(m, "minimum_game_version");
                 type = Text(m, "content_type");
+                built = SimOf(Text(m, "builder"), minSim, Text(m, "minimum_compatibility_version"));
                 if (m.TryGetProperty("dependencies", out var list) && list.ValueKind == JsonValueKind.Array)
                     needs.AddRange(list.EnumerateArray().Select(d => Text(d, "name")).Where(n => n.Length > 0 && !n.Equals(id, StringComparison.OrdinalIgnoreCase)));
             }
@@ -309,6 +315,8 @@ public sealed partial class Library(SimInstall? install, string root, State stat
             Creator = creator.Trim(),
             Version = version,
             MinSim = minSim,
+            For = built,
+            IsForeign = problems.Count > 0 && version.Length + minSim.Length + type.Length == 0 && IsPackage(path) && !File.Exists(layout) && problems.All(p => p.Kind != ProblemKind.BadManifest),
             Kind = kind,
             Size = size,
             Files = contents.Count,
@@ -322,6 +330,20 @@ public sealed partial class Library(SimInstall? install, string root, State stat
         addon.Problems.AddRange(problems);
         return addon;
     }
+
+    /// <summary>
+    /// The tools that come with FS2024 write their name in the manifest. FS2020's never did, but its versions ran from 1.7
+    /// to 1.39, and FS2024 has yet to reach 1.10. In between nobody can tell, so that stays unsaid.
+    /// </summary>
+    internal static BuiltFor SimOf(string builder, string minSim, string compatible)
+    {
+        if (builder.Contains("2024") || compatible.Length > 0) return BuiltFor.Fs2024;
+        if (builder.Contains("2020")) return BuiltFor.Fs2020;
+        return System.Version.TryParse(minSim, out var version) && version.Major == 1 && version.Minor >= 10 ? BuiltFor.Fs2020 : BuiltFor.Unsaid;
+    }
+
+    /// <summary>Whether a file in a package is its preview picture.</summary>
+    internal static bool IsThumb(string file) => Thumbnail().IsMatch(file);
 
     private static JsonDocument ReadJson(string path) => JsonDocument.Parse(
         File.ReadAllText(path), // ReadAllText strips the byte order mark many packages carry.
