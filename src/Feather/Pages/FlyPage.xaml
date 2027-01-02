@@ -181,9 +181,9 @@
                     </Border>
 
                     <DockPanel Visibility="{Binding IsIdle, Converter={StaticResource Show}}">
-                        <TextBlock Text="{Binding Headline}" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0,0,20,0" MaxWidth="280"/>
-                        <ItemsControl ItemsSource="{Binding Checks}" ItemTemplate="{StaticResource Check}" Focusable="False" VerticalAlignment="Center" Margin="0,0,-11,0">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <TextBlock Text="{Binding Headline}" Style="{StaticResource Heading}" VerticalAlignment="Center" MaxWidth="280"/>
+                        <ItemsControl x:Name="CheckList" ItemsSource="{Binding Checks}" ItemTemplate="{StaticResource Check}" Focusable="False" VerticalAlignment="Center" Margin="0,0,-11,0">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Evenly Rim="11"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
                     </DockPanel>
 

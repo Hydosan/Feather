@@ -49,6 +49,8 @@ powershell -ExecutionPolicy Bypass -File setup\build.ps1
 powershell -ExecutionPolicy Bypass -File setup\check.ps1 -Folder C:\Temp\setup-check
 ```
 
+Without a window: `/quiet`, with `"/to:folder"`, `/desktop`, `/nostartmenu` and `/startup` as needed. What isn't named stays as it was. `check.ps1` also presses the setup window's real buttons, in test folders and with the window off the screen.
+
 `build.ps1 -Repo owner/name` decides where Feather looks for its own updates. A release there needs a tag such as `v0.4.0`, a file named `Feather-Setup.exe`, and a few lines on what's new, which Feather shows before updating. Feather only runs the file when it matches the checksum GitHub publishes.
 
 ## Limits to keep

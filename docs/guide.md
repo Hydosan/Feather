@@ -1,5 +1,18 @@
 # Guide
 
+## Installing
+
+![The setup window](pictures/installer.png)
+
+Open `Feather-Setup.exe` and choose:
+
+- **Install to.** Type a folder or press **Browse**. Feather makes its own folder inside the one you pick. Folders that need an administrator, such as Program Files, and folders with other files in them can't be used, because Feather updates itself there.
+- **Start menu, desktop, start with Windows.** The last one waits by the clock until you need it.
+
+This is only where the program goes. Where your mods go is asked when Feather first starts.
+
+To change any of this later, open the setup program again. Another folder moves Feather there, along with its shortcuts. Your mods, presets and settings stay where they are. To remove Feather, use Windows' settings under Apps.
+
 ## First start
 
 Feather looks for Flight Simulator 2024 from Steam, the Microsoft Store and the Xbox app. A short list shows the settings it picked. Change what you like, or press Skip. Everything is in Settings later.

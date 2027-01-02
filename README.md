@@ -58,11 +58,11 @@ Then open `dist\Feather\Feather.exe`. To make the setup program, `dist\Feather-S
 powershell -ExecutionPolicy Bypass -File setup\build.ps1
 ```
 
-It installs for you alone, needs no administrator, and can be removed in Windows' settings. It isn't signed, so Windows may warn about it. There's no ready-made download yet.
+You choose the folder, the shortcuts and whether it starts with Windows. It installs for you alone, needs no administrator, and can be removed in Windows' settings. It isn't signed, so Windows may warn about it. There's no ready-made download yet.
 
 ## Documentation
 
-- [Guide](docs/guide.md): first start, and each screen
+- [Guide](docs/guide.md): installing, first start, and each screen
 - [Development](docs/development.md): how the code is laid out, tests and pictures
 
 ## What isn't tested yet

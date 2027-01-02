@@ -444,6 +444,11 @@ internal static partial class Probe
                 model.Screen = screen;
                 if (screen == Screen.Library) model.Selected = model.Addons.FirstOrDefault(a => a.HasProblem) ?? model.Addons.FirstOrDefault();
                 await kit.Shot($"{size}-{screen.ToString().ToLowerInvariant()}", 800);
+                if (screen == Screen.Fly)
+                {
+                    var gaps = CheckGaps(window);
+                    kit.Check($"{size} the spaces between the checks are even ({string.Join(", ", gaps.Select(g => $"{g:0.#}"))})", gaps.Count == model.Checks.Length && gaps.Max() - gaps.Min() < 1.5 && gaps.Min() > 20);
+                }
                 var cut = Cut(window);
                 kit.Check($"{size} {screen}: nothing is cut off{(cut.Count > 0 ? " but " + string.Join(", ", cut.Take(6)) : "")}", cut.Count == 0);
             }
@@ -461,6 +466,22 @@ internal static partial class Probe
     }
 
     private static BitmapSource Flat(Color c) => BitmapSource.Create(2, 2, 96, 96, PixelFormats.Bgr32, null, Enumerable.Repeat(new byte[] { c.B, c.G, c.R, 255 }, 4).SelectMany(b => b).ToArray(), 8);
+
+    /// <summary>The space you see before each check on Home: from the end of the words before it to its sign.</summary>
+    private static List<double> CheckGaps(MainWindow window)
+    {
+        var gaps = new List<double>();
+        var page = Descendants<Pages.FlyPage>(window).First();
+        var headline = Descendants<TextBlock>(page).First(t => t.IsVisible && t.Text == App.Model.Headline);
+        var end = headline.TranslatePoint(new Point(headline.DesiredSize.Width, 0), window.Stage).X;
+        foreach (var check in Descendants<Button>(page.CheckList))
+        {
+            gaps.Add(Descendants<System.Windows.Shapes.Ellipse>(check).First().TranslatePoint(new Point(), window.Stage).X - end);
+            var words = Descendants<StackPanel>(check).First();
+            end = words.TranslatePoint(new Point(words.Children.OfType<TextBlock>().Max(t => t.DesiredSize.Width), 0), window.Stage).X;
+        }
+        return gaps;
+    }
 
     /// <summary>Buttons and words that got less room than they need, or hang over the side of the window.</summary>
     private static List<string> Cut(MainWindow window)

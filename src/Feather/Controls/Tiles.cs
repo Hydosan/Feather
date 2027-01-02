@@ -33,6 +33,52 @@ internal readonly record struct TileLayout(int Columns, double Width, double Hei
     public Rect At(int index, double offset) => new(index % Columns * (Width + Gap), index / Columns * Row - offset, Width, Height);
 }
 
+/// <summary>A row of things as wide as their words, with the same space before each one. The last ends at the right edge.</summary>
+public sealed class Evenly : Panel
+{
+    /// <summary>The empty rim each one has at its sides, so the space you see is what's even.</summary>
+    public double Rim { get; set; }
+    public double Least { get; set; } = 24;
+
+    protected override Size MeasureOverride(Size size)
+    {
+        var all = InternalChildren.Cast<UIElement>().ToList();
+        foreach (var one in all) one.Measure(new Size(double.PositiveInfinity, size.Height));
+        if (all.Count == 0 || double.IsInfinity(size.Width)) return new(all.Sum(c => c.DesiredSize.Width), all.Select(c => c.DesiredSize.Height).DefaultIfEmpty().Max());
+        var most = Widest([.. all.Select(c => c.DesiredSize.Width)], size.Width - Least * all.Count + Rim * (2 * all.Count - 1));
+        foreach (var one in all.Where(c => c.DesiredSize.Width > most)) one.Measure(new Size(most, size.Height));
+        return new(size.Width, all.Max(c => c.DesiredSize.Height));
+    }
+
+    /// <summary>How wide one may be so that all of them fit. Only the widest give way.</summary>
+    internal static double Widest(double[] widths, double room)
+    {
+        if (widths.Sum() <= room) return double.PositiveInfinity;
+        var left = widths.Length;
+        foreach (var width in widths.Order())
+        {
+            if (width * left > room) break;
+            room -= width;
+            left--;
+        }
+        return Math.Max(1, room / Math.Max(1, left));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        var count = InternalChildren.Count;
+        if (count == 0) return size;
+        var space = (size.Width - InternalChildren.Cast<UIElement>().Sum(c => c.DesiredSize.Width) + Rim * (2 * count - 1)) / count;
+        var x = space - Rim;
+        foreach (UIElement one in InternalChildren)
+        {
+            one.Arrange(new Rect(x, 0, one.DesiredSize.Width, size.Height));
+            x += one.DesiredSize.Width + space - 2 * Rim;
+        }
+        return size;
+    }
+}
+
 /// <summary>A handful of large tiles in even columns.</summary>
 public sealed class Tiles : Panel
 {

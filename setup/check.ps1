@@ -42,13 +42,57 @@ Check 'and puts everything back' (-not (Compare-Object $before (Get-ChildItem $t
 New-Item -ItemType Directory -Force "$Folder\Other" | Out-Null; Set-Content "$Folder\Other\holiday.txt" 'x'
 Check 'a folder with other files is refused' ((Run $Setup @('/quiet', "`"/to:$Folder\Other`"", "`"/test:$Folder`"")) -eq 4 -and (Get-ChildItem "$Folder\Other").Count -eq 1)
 
+# The window itself, with its real buttons. It opens off the screen.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Find($name) { $script:window.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $name)) }
+function Open-Setup([string[]]$a) {
+    $script:shown = Start-Process $Setup -ArgumentList $a -PassThru; $script:window = $null
+    for ($i = 0; $i -lt 60 -and -not ($script:window -and (Find 'Yes')); $i++) { Start-Sleep -Milliseconds 150; $script:window = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $script:shown.Id)) }
+    if (-not $script:window) { Stop-Process -Id $script:shown.Id; throw 'The setup window did not open.' }
+}
+function Press($name) { (Find $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Tick($name) { (Find $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+function Ticked($name) { (Find $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
+function Say($name) { (Find $name).Current.Name }
+function Type-Folder($folder) { (Find 'To').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($folder); Start-Sleep -Milliseconds 150 }
+function Target($link) { (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath }
+
+$shell = New-Object -ComObject WScript.Shell
+$fly = $shell.CreateShortcut("$Folder\Desktop\Fly Airliners.lnk"); $fly.TargetPath = "$to\Feather.exe"; $fly.Arguments = '--fly 7'; $fly.Save()
+$other = $shell.CreateShortcut("$Folder\Desktop\Notes.lnk"); $other.TargetPath = "$env:WINDIR\notepad.exe"; $other.Save()
+Open-Setup @("`"/test:$Folder`"")
+Check 'the window shows how things are now' ((Find 'To').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $to -and (Ticked 'Menu') -and (Ticked 'Desk') -and -not (Ticked 'Startup') -and (Say 'Yes') -eq 'Apply')
+$wrong = foreach ($place in 'Feather', 'C:\', "$env:ProgramFiles\Feather", "$Folder\Other", 'C:\a|b', '\\server\share') { Type-Folder $place; if ((Find 'Yes').Current.IsEnabled -or (Say 'Room') -like 'Needs*') { $place } }
+Check "a folder that can't work is explained, and can't be chosen$(if ($wrong) { ": $wrong" })" (-not $wrong)
+$new = "$Folder\Second place\Feather"; Type-Folder $new
+Check 'another folder offers to move it' ((Say 'Yes') -eq 'Move' -and (Find 'Yes').Current.IsEnabled)
+Tick 'Menu'; Tick 'Startup'; Press 'Yes'
+for ($i = 0; $i -lt 80 -and (Say 'Yes') -ne 'Open Feather'; $i++) { Start-Sleep -Milliseconds 150 }
+Check "it moves ($(Say 'Head'))" ((Say 'Yes') -eq 'Open Feather' -and (Test-Path "$new\Feather.exe") -and (Get-ItemProperty "$keys\Uninstall\Feather").InstallLocation -eq $new)
+Check 'and leaves only what the person added behind' ((Get-ChildItem $to -Recurse -File).Name -eq 'my notes.txt')
+Check 'the ticks are followed' (-not (Test-Path "$Folder\Start menu\Feather.lnk") -and (Target "$Folder\Desktop\Feather.lnk") -eq "$new\Feather.exe" -and (Get-ItemProperty "$keys\Run").Feather -eq "`"$new\Feather.exe`" --background")
+Check "a preset on the desktop moves along, and nothing else does" ((Target "$Folder\Desktop\Fly Airliners.lnk") -eq "$new\Feather.exe" -and $shell.CreateShortcut("$Folder\Desktop\Fly Airliners.lnk").Arguments -eq '--fly 7' -and (Target "$Folder\Desktop\Notes.lnk") -like '*notepad.exe')
+Press 'No'; [void]$script:shown.WaitForExit(5000)
+Check 'the next install keeps those choices' ((Run $Setup @('/quiet', "`"/test:$Folder`"")) -eq 0 -and (Test-Path "$new\Feather.exe") -and -not (Test-Path "$Folder\Start menu\Feather.lnk") -and (Test-Path "$Folder\Desktop\Feather.lnk") -and (Get-ItemProperty "$keys\Run").Feather)
+$far = "$Folder\$([char]0x822A)$([char]0x7A7A) \u00e9".Replace('\u00e9', [string][char]0xE9)
+Check 'a folder can have any letters in its name' ((Run $Setup @('/quiet', "`"/to:$far`"", "`"/test:$Folder`"")) -eq 0 -and (Test-Path "$far\Feather.exe") -and -not (Test-Path $new) -and (New-Object -ComObject Shell.Application).Namespace("$Folder\Desktop").ParseName('Feather.lnk').GetLink.Path -eq "$far\Feather.exe")
+Check "a folder with the person's own file in it is refused" ((Run $Setup (@('/quiet') + $both)) -eq 4 -and (Test-Path "$far\Feather.exe"))
+Move-Item "$to\my notes.txt" $Folder
+Check 'and back again once it is empty' ((Run $Setup (@('/quiet') + $both)) -eq 0 -and (Test-Path "$to\Feather.exe") -and -not (Test-Path $far))
+Move-Item "$Folder\my notes.txt" $to
+
 New-Item -Force "$keys\Run" | Out-Null; Set-ItemProperty "$keys\Run" Feather "`"$to\Feather.exe`" --background"
 [void](Run "$to\Uninstall.exe" (@('/uninstall', '/quiet') + $both))
 for ($i = 0; $i -lt 40 -and (Test-Path "$keys\Uninstall\Feather"); $i++) { Start-Sleep -Milliseconds 250 }
 Start-Sleep -Milliseconds 500
 Check 'uninstalling leaves only what the person added' ((Get-ChildItem $to -Recurse -File).Name -eq 'my notes.txt')
 Check 'and no shortcuts, list entry or start with Windows' (-not (Test-Path "$Folder\Start menu\Feather.lnk") -and -not (Test-Path "$Folder\Desktop\Feather.lnk") -and -not (Test-Path "$keys\Uninstall\Feather") -and -not (Get-ItemProperty "$keys\Run" -ErrorAction SilentlyContinue).Feather)
-[void](Run $Setup (@("`"/picture:$Folder\setup.png`"") + $both))
+[void](Run $Setup @("`"/picture:$Folder\setup.png`"", '"/to:C:\Games\Feather"', "`"/test:$Folder`""))
 Check 'the window opens' (Test-Path "$Folder\setup.png")
+# With something left in the usual folder, a fresh install goes beside it.
+New-Item -ItemType Directory -Force "$Folder\Programs\Feather" | Out-Null; Set-Content "$Folder\Programs\Feather\left.txt" 'x'
+Open-Setup @("`"/test:$Folder`"")
+Check 'a first install suggests a free folder and its usual choices' ((Find 'To').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq "$Folder\Programs\Feather app" -and (Ticked 'Menu') -and -not (Ticked 'Desk') -and -not (Ticked 'Startup') -and (Say 'Yes') -eq 'Install')
+Press 'No'; [void]$script:shown.WaitForExit(5000)
 Remove-Item $keys -Recurse -Force
 "$script:bad failed"; exit $script:bad

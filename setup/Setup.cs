@@ -3,6 +3,8 @@
 //
 //   Feather-Setup.exe                  asks, then installs
 //   /quiet                             installs without a window
+//   "/to:folder"                       where to. Without it: where it was before, or the person's own programs folder
+//   /desktop /nostartmenu /startup     with /quiet: a desktop shortcut, no Start menu entry, start with Windows
 //   /update /wait:1234 "/to:folder"    what Feather itself runs: waits for it to close, replaces it, opens it again
 //   /uninstall                         takes Feather off. Mods, presets and settings stay
 //   /test:folder                       keeps shortcuts in that folder and out of the real lists, for checks
@@ -13,6 +15,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -23,6 +27,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using ComTypes = System.Runtime.InteropServices.ComTypes;
 using Path = System.IO.Path;
 
 internal sealed class SetupException : Exception
@@ -31,10 +36,18 @@ internal sealed class SetupException : Exception
     public SetupException(int code, string message) : base(message) { Code = code; }
 }
 
+/// <summary>What the person ticked. Null keeps things as they are, or as they usually are on a first install.</summary>
+internal sealed class Choices
+{
+    public bool? Menu, Desktop, Startup;
+}
+
 /// <summary>Where everything goes. A check uses places of its own.</summary>
 internal sealed class Places
 {
     public string Target, StartMenu, Desktop, Keys, Run, Test;
+    /// <summary>The folder it is in now, when that is known.</summary>
+    public readonly string Before;
     private const string Current = @"Software\Microsoft\Windows\CurrentVersion\";
 
     public Places(string target, string test)
@@ -54,7 +67,8 @@ internal sealed class Places
             Keys = Current + "Uninstall";
             Run = Current + "Run";
         }
-        Target = Path.GetFullPath(target ?? Known() ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Feather")).TrimEnd('\\');
+        Before = Known();
+        Target = Path.GetFullPath(target ?? Before ?? Fit(test != null ? Path.Combine(test, "Programs") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"))).TrimEnd('\\');
     }
 
     public string Entry { get { return Keys + @"\Feather"; } }
@@ -64,13 +78,71 @@ internal sealed class Places
     public string List { get { return Path.Combine(Target, "installed.txt"); } }
     public string Remover { get { return Path.Combine(Target, "Uninstall.exe"); } }
 
-    /// <summary>The folder it was installed in before.</summary>
-    public string Known()
+    public bool Moves { get { return Before != null && !string.Equals(Before, Target, StringComparison.OrdinalIgnoreCase); } }
+
+    private string Known()
     {
-        using (var key = Registry.CurrentUser.OpenSubKey(Entry))
+        var folder = Said("InstallLocation");
+        return string.IsNullOrEmpty(folder) || !File.Exists(Path.Combine(folder, "installed.txt")) ? null : Path.GetFullPath(folder).TrimEnd('\\');
+    }
+
+    /// <summary>What Windows' list of apps says about the copy that's there.</summary>
+    public string Said(string name)
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(Entry)) return key == null ? null : key.GetValue(name) as string;
+    }
+
+    /// <summary>Whether Windows starts this copy, or the one it takes the place of.</summary>
+    public bool Starts()
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(Run))
         {
-            var folder = key == null ? null : key.GetValue("InstallLocation") as string;
-            return string.IsNullOrEmpty(folder) || !Directory.Exists(folder) ? null : folder;
+            var starts = key == null ? null : key.GetValue("Feather") as string;
+            return starts != null && new[] { Target, Before }.Any(f => f != null && starts.IndexOf(Path.Combine(f, "Feather.exe"), StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+    }
+
+    // --- Choosing a folder ---
+
+    /// <summary>A folder of its own inside the one that was picked, unless that one is already Feather's.</summary>
+    public static string Fit(string picked)
+    {
+        var name = Path.GetFileName(picked.TrimEnd('\\'));
+        if (IsOurs(picked) || (name.IndexOf("Feather", StringComparison.OrdinalIgnoreCase) >= 0 && !IsTaken(picked))) return picked;
+        return new[] { "Feather", "Feather app" }.Select(n => Path.Combine(picked, n)).FirstOrDefault(f => !IsTaken(f)) ?? Path.Combine(picked, "Feather");
+    }
+
+    private static bool IsOurs(string folder) { return File.Exists(Path.Combine(folder, "installed.txt")) && File.Exists(Path.Combine(folder, "Feather.exe")); }
+
+    /// <summary>True when a folder holds something that isn't Feather.</summary>
+    private static bool IsTaken(string folder)
+    {
+        return File.Exists(folder) || (Directory.Exists(folder) && !IsOurs(folder) && !File.Exists(Path.Combine(folder, "installed.txt"))
+            && Directory.EnumerateFileSystemEntries(folder).Any(f => Path.GetFileName(f) != ".new" && Path.GetFileName(f) != ".old"));
+    }
+
+    /// <summary>Why Feather can't go in a folder. Null when it can.</summary>
+    public static string Problem(string folder)
+    {
+        try
+        {
+            if (folder.Length < 3 || folder[1] != ':' || folder[2] != '\\' || folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || folder.IndexOfAny(new[] { '*', '?', '/', '"' }) >= 0 || folder.IndexOf(':', 2) >= 0) return "Type a full folder, such as D:\\Feather.";
+            var full = Path.GetFullPath(folder).TrimEnd('\\');
+            if (full.Length < 4) return "Choose a folder on that drive, such as " + full + "\\Feather.";
+            if (full.Length > 160) return "That folder's path is too long.";
+            var drive = new DriveInfo(full.Substring(0, 1));
+            if (!drive.IsReady) return "There is no drive " + full.Substring(0, 2) + " right now.";
+            if (drive.DriveType == DriveType.CDRom) return "That drive can't be written to.";
+            foreach (var kept in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.Windows }.Select(Environment.GetFolderPath).Where(f => f.Length > 0))
+                if ((full + "\\").StartsWith(kept + "\\", StringComparison.OrdinalIgnoreCase)) return "Only an administrator can change that folder. Choose another one.";
+            if (IsTaken(full)) return "That folder already holds other files. Choose an empty one.";
+            if (drive.AvailableFreeSpace < 30L << 20) return "There is too little room on " + full.Substring(0, 2) + ".";
+            return null;
+        }
+        catch (Exception e)
+        {
+            if (!(e is ArgumentException || e is IOException || e is UnauthorizedAccessException || e is NotSupportedException)) throw;
+            return "Windows can't open that folder. Choose another one.";
         }
     }
 }
@@ -102,7 +174,7 @@ internal static class Work
         return Directory.Exists(folder) && Directory.EnumerateDirectories(folder, "10.*").Any();
     }
 
-    private static void StopIfRunning(Places places)
+    private static void StopIfRunning(string app)
     {
         foreach (var process in Process.GetProcessesByName("Feather"))
             using (process)
@@ -110,7 +182,7 @@ internal static class Work
                 string file = null;
                 try { file = process.MainModule.FileName; }
                 catch (Exception e) { if (!(e is InvalidOperationException || e is System.ComponentModel.Win32Exception)) throw; }
-                if (string.Equals(file, places.App, StringComparison.OrdinalIgnoreCase)) throw new SetupException(3, "Feather is open. Close it first. It may be waiting by the clock.");
+                if (string.Equals(file, app, StringComparison.OrdinalIgnoreCase)) throw new SetupException(3, "Feather is open. Close it first. It may be waiting by the clock.");
             }
     }
 
@@ -141,18 +213,24 @@ internal static class Work
         catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; } // Left for next time.
     }
 
-    private static string[] Listed(Places places)
+    private static string[] Listed(string folder)
     {
-        return File.Exists(places.List) ? File.ReadAllLines(places.List).Where(l => l.Length > 0 && Under(places.Target, l) != null).ToArray() : new string[0];
+        var list = Path.Combine(folder, "installed.txt");
+        return File.Exists(list) ? File.ReadAllLines(list).Where(l => l.Length > 0 && Under(folder, l) != null).ToArray() : new string[0];
     }
 
-    public static void Install(Places places, bool desktop, int wait, Action<double> progress)
+    /// <param name="update">Feather replaces itself. Another copy that Windows knows about is left alone then.</param>
+    public static void Install(Places places, Choices choices, bool update, int wait, Action<double> progress)
     {
         WaitFor(wait);
-        StopIfRunning(places);
-        var before = Listed(places);
-        if (before.Length == 0 && Directory.Exists(places.Target) && Directory.EnumerateFileSystemEntries(places.Target).Any(f => Path.GetFileName(f) != ".new" && Path.GetFileName(f) != ".old"))
-            throw new SetupException(4, places.Target + " already holds other files. Choose an empty folder.");
+        var moves = places.Moves && !update;
+        StopIfRunning(places.App);
+        if (moves) StopIfRunning(Path.Combine(places.Before, "Feather.exe"));
+        var before = Listed(places.Target);
+        var problem = before.Length > 0 ? null : Places.Problem(places.Target);
+        if (problem != null) throw new SetupException(4, problem);
+        try { Directory.CreateDirectory(places.Target); }
+        catch (UnauthorizedAccessException) { throw new SetupException(7, "Windows doesn't let Feather write there. Choose another folder."); }
 
         string fresh = Path.Combine(places.Target, ".new"), old = Path.Combine(places.Target, ".old");
         Clear(fresh);
@@ -205,8 +283,11 @@ internal static class Work
         Clear(old);
         Tidy(places.Target);
 
-        Shortcut(places.Link, places);
-        if (desktop) Shortcut(places.DeskLink, places);
+        bool starts = choices.Startup ?? places.Starts(), started = places.Starts();
+        Set(places.Link, choices.Menu ?? (places.Before == null || File.Exists(places.Link)), places);
+        Set(places.DeskLink, choices.Desktop ?? File.Exists(places.DeskLink), places);
+        if (starts) using (var key = Registry.CurrentUser.CreateSubKey(places.Run)) key.SetValue("Feather", "\"" + places.App + "\" --background");
+        else if (started) using (var key = Registry.CurrentUser.OpenSubKey(places.Run, true)) key.DeleteValue("Feather", false);
         using (var key = Registry.CurrentUser.CreateSubKey(places.Entry))
         {
             key.SetValue("DisplayName", "Feather");
@@ -219,21 +300,46 @@ internal static class Work
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
+        if (moves) Leave(places);
         progress(1);
     }
 
-    /// <summary>Removes only what setup put there, so a file someone added stays.</summary>
+    /// <summary>After a move: presets on the desktop open the new copy, and the old one goes.</summary>
+    private static void Leave(Places places)
+    {
+        var app = Path.Combine(places.Before, "Feather.exe");
+        foreach (var link in new[] { places.Desktop, places.StartMenu }.Where(Directory.Exists).SelectMany(f => Directory.EnumerateFiles(f, "*.lnk")).ToList())
+        {
+            try { Links.Retarget(link, app, places.App); }
+            catch (Exception e) { if (!(e is COMException || e is IOException || e is UnauthorizedAccessException)) throw; } // Someone else's shortcut that can't be read.
+        }
+        // The new copy works by now, so a file that won't go is no reason to call this a failure.
+        try { Empty(places.Before); }
+        catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; }
+    }
+
+    private static void Set(string link, bool wanted, Places places)
+    {
+        if (wanted) Shortcut(link, places);
+        else Delete(link);
+    }
+
+    /// <summary>Removes only what setup put in a folder, so a file someone added stays.</summary>
+    private static void Empty(string folder)
+    {
+        foreach (var name in Listed(folder).Where(n => n != "installed.txt")) Delete(Path.Combine(folder, name));
+        Delete(Path.Combine(folder, "installed.txt"));
+        Clear(Path.Combine(folder, ".old"));
+        Tidy(folder);
+        if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+    }
+
     public static void Remove(Places places, int wait)
     {
         WaitFor(wait);
-        StopIfRunning(places);
-        var files = Listed(places);
-        if (files.Length == 0) throw new SetupException(6, "Feather isn't installed in " + places.Target + ".");
-        foreach (var name in files.Where(n => n != "installed.txt")) Delete(Path.Combine(places.Target, name));
-        Delete(places.List);
-        Clear(Path.Combine(places.Target, ".old"));
-        Tidy(places.Target);
-        if (!Directory.EnumerateFileSystemEntries(places.Target).Any()) Directory.Delete(places.Target);
+        StopIfRunning(places.App);
+        if (Listed(places.Target).Length == 0) throw new SetupException(6, "Feather isn't installed in " + places.Target + ".");
+        Empty(places.Target);
         foreach (var link in new[] { places.Link, places.DeskLink }) Delete(link);
         Registry.CurrentUser.DeleteSubKeyTree(places.Entry, false);
         using (var key = Registry.CurrentUser.OpenSubKey(places.Run, true))
@@ -268,18 +374,14 @@ internal static class Work
     private static void Shortcut(string link, Places places)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(link));
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-        dynamic made = shell.CreateShortcut(link);
-        made.TargetPath = places.App;
-        made.WorkingDirectory = places.Target;
-        made.Description = "Mods, graphics and tools for Flight Simulator 2024";
-        made.Save();
+        Links.Make(link, places.App, "Mods, graphics and tools for Flight Simulator 2024");
     }
 }
 
 internal static class Program
 {
     private static Window _window;
+    private static bool _night;
     private static T Part<T>(string name) where T : class { return (T)_window.FindName(name); }
 
     [STAThread]
@@ -290,6 +392,7 @@ internal static class Program
         int wait;
         int.TryParse(value("wait") ?? "", out wait);
         var test = value("test");
+        _night = has("night"); // For pictures.
         try
         {
             var places = new Places(value("to"), test == null ? null : Path.GetFullPath(test));
@@ -313,7 +416,7 @@ internal static class Program
             if (has("quiet"))
             {
                 if (!Work.HasRuntime()) return 2;
-                Work.Install(places, has("desktop"), wait, p => { });
+                Work.Install(places, new Choices { Desktop = has("desktop") ? true : (bool?)null, Menu = has("nostartmenu") ? false : (bool?)null, Startup = has("startup") ? true : (bool?)null }, false, wait, p => { });
                 return 0;
             }
             return Show(places, has("update"), wait, value("picture"));
@@ -337,13 +440,16 @@ internal static class Program
             using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("window"))) layout = reader.ReadToEnd();
             using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("feather"))) feather = reader.ReadToEnd();
             _window = (Window)XamlReader.Parse(layout);
-            var light = !(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is int) || (int)Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) != 0;
+            var theme = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
+            var light = !_night && !(theme is int && (int)theme == 0);
             Action<string, string, string> colour = (key, day, night) => _window.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(light ? day : night));
             colour("Bg", "#FFFFFF", "#15171B");
             colour("Ink", "#0B0D10", "#F7F8FA");
             colour("OnInk", "#FFFFFF", "#0B0D10");
             colour("Muted", "#565E69", "#AAB2BD");
             colour("Line", "#DCDFE4", "#343943");
+            colour("Field", "#F4F5F7", "#1E2126");
+            colour("Wrong", "#B3261E", "#FF9A8F");
             Part<System.Windows.Shapes.Path>("Logo").Data = Geometry.Parse(feather);
             _window.MouseLeftButtonDown += (s, e) => { if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed) _window.DragMove(); };
             Part<Button>("No").Click += (s, e) => _window.Close();
@@ -356,7 +462,7 @@ internal static class Program
     {
         _window = null;
         Open(head, words);
-        Part<CheckBox>("Desk").Visibility = Part<Button>("No").Visibility = Visibility.Collapsed;
+        Part<StackPanel>("Options").Visibility = Part<Button>("No").Visibility = Visibility.Collapsed;
         var yes = Part<Button>("Yes");
         yes.Content = "Close";
         yes.Click += (s, e) => _window.Close();
@@ -371,7 +477,7 @@ internal static class Program
     private static bool Ask(Places places)
     {
         Open("Take Feather off this PC?", "Your mods, presets and settings stay where they are, and mods that are on stay on in the sim.");
-        Part<CheckBox>("Desk").Visibility = Visibility.Collapsed;
+        Part<StackPanel>("Options").Visibility = Visibility.Collapsed;
         var yes = Part<Button>("Yes");
         var sure = false;
         yes.Content = "Uninstall";
@@ -384,39 +490,77 @@ internal static class Program
     {
         var code = 1;
         var done = false;
-        var had = places.Known() != null;
-        Open(update ? "Updating Feather" : had ? "Update Feather to " + Work.Version : "Install Feather", "For Flight Simulator 2024. It installs only for you and needs no administrator.");
+        var had = places.Before != null;
+        var there = had ? places.Said("DisplayVersion") ?? "" : "";
+        Version now, mine = new Version(Work.Version);
+        var order = Version.TryParse(there, out now) ? now.CompareTo(mine) : -1;
+        const string only = "For Flight Simulator 2024.\nInstalls only for you, no administrator needed.";
+        var title = update ? "Updating Feather" : !had ? "Install Feather" : order < 0 ? "Update Feather to " + Work.Version : "Feather " + there + " is installed";
+        Open(title, had && order >= 0 ? "Change where it is and how it opens, or put it back in order." : only);
         Button yes = Part<Button>("Yes"), no = Part<Button>("No");
-        var desk = Part<CheckBox>("Desk");
+        CheckBox menu = Part<CheckBox>("Menu"), desk = Part<CheckBox>("Desk"), startup = Part<CheckBox>("Startup");
+        TextBox to = Part<TextBox>("To");
+        var room = Part<TextBlock>("Room");
+        var options = Part<StackPanel>("Options");
         if (places.Test != null) { _window.WindowStartupLocation = WindowStartupLocation.Manual; _window.Left = -4000; _window.ShowActivated = _window.ShowInTaskbar = false; }
-        desk.Visibility = had ? Visibility.Collapsed : Visibility.Visible;
-        yes.Content = had ? "Update" : "Install";
+
+        // What's ticked is how things are now.
+        menu.IsChecked = !had || File.Exists(places.Link);
+        desk.IsChecked = File.Exists(places.DeskLink);
+        startup.IsChecked = places.Starts();
+        options.Visibility = update ? Visibility.Collapsed : Visibility.Visible;
+
+        // The line under the folder says what's wrong with it, and the button waits until it's right.
+        Action look = () =>
+        {
+            var folder = to.Text.Trim().Trim('"').TrimEnd('\\');
+            var problem = Places.Problem(folder.Length == 2 ? folder + "\\" : folder);
+            yes.IsEnabled = problem == null;
+            if (problem == null)
+            {
+                places.Target = Path.GetFullPath(folder);
+                var free = new DriveInfo(places.Target.Substring(0, 1)).AvailableFreeSpace / (double)(1 << 30);
+                room.Text = places.Moves ? "Feather moves here. Your mods, presets and settings stay where they are." : string.Format("Needs 4 MB. {0} GB free on {1}", free < 10 ? free.ToString("0.0") : free.ToString("#,0"), places.Target.Substring(0, 2));
+            }
+            else room.Text = problem;
+            room.SetResourceReference(TextBlock.ForegroundProperty, problem == null ? "Muted" : "Wrong");
+            yes.Content = !had ? "Install" : places.Moves ? "Move" : order < 0 ? "Update" : order == 0 ? "Apply" : "Go back to " + Work.Version;
+        };
+        to.Text = places.Target;
+        to.TextChanged += (s, e) => look();
+        Part<Button>("Browse").Click += (s, e) =>
+        {
+            var picked = Picker.Ask(_window, to.Text);
+            if (picked != null) to.Text = Places.Fit(picked);
+        };
+        if (update) yes.Content = "Update";
+        else look();
 
         Action missing = () =>
         {
             Open("One thing first", "Feather needs Microsoft's .NET 10 Desktop Runtime, which is free. Choose the x64 desktop runtime on the page that opens, install it, then come back here.");
-            desk.Visibility = Visibility.Collapsed;
+            options.Visibility = Visibility.Collapsed;
             yes.Content = "Open Microsoft's page";
         };
         Func<Task> install = async () =>
         {
             yes.IsEnabled = no.IsEnabled = false;
-            desk.Visibility = Part<StackPanel>("Row").Visibility = Visibility.Collapsed;
+            options.Visibility = Part<StackPanel>("Row").Visibility = Visibility.Collapsed;
             Border track = Part<Border>("Track"), fill = Part<Border>("Fill");
             track.Visibility = Visibility.Visible;
-            Open(update || had ? "Updating Feather" : "Installing Feather", "This takes a few seconds.");
+            Open(update ? "Updating Feather" : places.Moves ? "Moving Feather" : had && order < 0 ? "Updating Feather" : "Installing Feather", "This takes a few seconds.");
             _window.UpdateLayout();
             var wide = track.ActualWidth;
             Action<double> progress = p => _window.Dispatcher.BeginInvoke(new Action(() => fill.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(wide * p, TimeSpan.FromMilliseconds(160)))));
-            var desktop = desk.IsChecked == true;
+            var choices = update ? new Choices() : new Choices { Menu = menu.IsChecked == true, Desktop = desk.IsChecked == true, Startup = startup.IsChecked == true };
             try
             {
-                await Task.Run(() => Work.Install(places, desktop, wait, progress));
+                await Task.Run(() => Work.Install(places, choices, update, wait, progress));
                 await Task.Delay(350);
                 done = true;
                 code = 0;
                 if (update) { Start(places); _window.Close(); return; }
-                Open("Feather is ready", "You'll find it in the Start menu.");
+                Open("Feather is ready", choices.Menu == true ? "You'll find it in the Start menu." : choices.Desktop == true ? "You'll find it on your desktop." : "It's in " + places.Target);
                 yes.Content = "Open Feather";
                 no.Content = "Close";
             }
@@ -425,6 +569,8 @@ internal static class Program
                 var known = e as SetupException;
                 code = known == null ? 1 : known.Code;
                 Open("That didn't work", e.Message);
+                // Another folder may be all it takes.
+                if (!update) options.Visibility = Visibility.Visible;
                 yes.Content = "Try again";
             }
             track.Visibility = Visibility.Collapsed;
@@ -438,7 +584,13 @@ internal static class Program
             else await install();
         };
         // Coming back from Microsoft's page.
-        _window.Activated += (s, e) => { if ((string)yes.Content == "Open Microsoft's page" && Work.HasRuntime()) { Open("Install Feather", "The runtime is in place."); yes.Content = "Install"; } };
+        _window.Activated += (s, e) =>
+        {
+            if ((string)yes.Content != "Open Microsoft's page" || !Work.HasRuntime()) return;
+            Open(title, "The runtime is in place.");
+            if (update) yes.Content = "Update";
+            else { options.Visibility = Visibility.Visible; look(); }
+        };
         _window.Loaded += async (s, e) =>
         {
             if (picture != null)
@@ -459,5 +611,129 @@ internal static class Program
         };
         _window.ShowDialog();
         return code;
+    }
+}
+
+/// <summary>Shortcuts, made the way Explorer makes them, so a folder can have any letters in its name.</summary>
+internal static class Links
+{
+    public static void Make(string link, string program, string about)
+    {
+        var shell = (IShellLink)new ShellLink();
+        shell.SetPath(program);
+        shell.SetWorkingDirectory(Path.GetDirectoryName(program));
+        shell.SetDescription(about);
+        ((ComTypes.IPersistFile)shell).Save(link, true);
+    }
+
+    /// <summary>Points a shortcut to a program's new place. Shortcuts to anything else stay as they are.</summary>
+    public static void Retarget(string link, string from, string to)
+    {
+        var shell = (IShellLink)new ShellLink();
+        ((ComTypes.IPersistFile)shell).Load(link, 0);
+        var text = new StringBuilder(1024);
+        shell.GetPath(text, text.Capacity, IntPtr.Zero, 0);
+        if (!string.Equals(text.ToString(), from, StringComparison.OrdinalIgnoreCase)) return;
+        int index;
+        shell.GetIconLocation(text, text.Capacity, out index);
+        if (string.Equals(text.ToString(), from, StringComparison.OrdinalIgnoreCase)) shell.SetIconLocation(to, index);
+        shell.SetPath(to);
+        shell.SetWorkingDirectory(Path.GetDirectoryName(to));
+        ((ComTypes.IPersistFile)shell).Save(link, true);
+    }
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLink { }
+
+    // Only as far as the last one used. Their order is what counts.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLink
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder folder, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder arguments, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int show);
+        void SetShowCmd(int show);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string folder, uint reserved);
+        void Resolve(IntPtr owner, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+    }
+}
+
+/// <summary>Windows' own window for choosing a folder.</summary>
+internal static class Picker
+{
+    public static string Ask(Window owner, string now)
+    {
+        var dialog = (IFileDialog)new FileOpenDialog();
+        uint options;
+        dialog.GetOptions(out options);
+        dialog.SetOptions(options | 0x20 | 0x40); // Folders, and only real ones.
+        dialog.SetTitle("Where should Feather go?");
+        dialog.SetOkButtonLabel("Choose this folder");
+        var start = now;
+        while (!string.IsNullOrEmpty(start) && !Directory.Exists(start)) start = Parent(start);
+        IShellItem item;
+        var kind = typeof(IShellItem).GUID;
+        if (!string.IsNullOrEmpty(start) && SHCreateItemFromParsingName(start, IntPtr.Zero, ref kind, out item) == 0) dialog.SetFolder(item);
+        if (dialog.Show(new System.Windows.Interop.WindowInteropHelper(owner).Handle) != 0) return null;
+        dialog.GetResult(out item);
+        string path;
+        item.GetDisplayName(0x80058000, out path);
+        return path;
+    }
+
+    private static string Parent(string folder)
+    {
+        try { return Path.GetDirectoryName(folder); }
+        catch (ArgumentException) { return null; }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHCreateItemFromParsingName(string path, IntPtr context, ref Guid kind, [MarshalAs(UnmanagedType.Interface)] out IShellItem item);
+
+    [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+    private class FileOpenDialog { }
+
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem
+    {
+        void BindToHandler(IntPtr context, ref Guid handler, ref Guid kind, out IntPtr result);
+        void GetParent(out IShellItem parent);
+        void GetDisplayName(uint form, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    }
+
+    // Only as far as the last one used. Their order is what counts.
+    [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IFileDialog
+    {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint count, IntPtr types);
+        void SetFileTypeIndex(uint index);
+        void GetFileTypeIndex(out uint index);
+        void Advise(IntPtr events, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOptions(uint options);
+        void GetOptions(out uint options);
+        void SetDefaultFolder(IShellItem item);
+        void SetFolder(IShellItem item);
+        void GetFolder(out IShellItem item);
+        void GetCurrentSelection(out IShellItem item);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void GetResult(out IShellItem item);
     }
 }
