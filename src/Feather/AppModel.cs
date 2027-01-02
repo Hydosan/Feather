@@ -35,6 +35,7 @@ public sealed partial class AppModel : Observable
         _cleaner = new Cleaner(env, null, _state);
         _github = new GitHub(env);
         _tools = new Tools(env, _github);
+        _links = new Links(_github);
         _picks = new Picks(env, _github);
         _log = new Logbook(env);
         _studios = new Studios(env);
@@ -71,7 +72,7 @@ public sealed partial class AppModel : Observable
             new("Performance", t => t.Tool.Group == ToolGroup.Performance),
             new("Aircraft", t => t.Tool.Group == ToolGroup.Aircraft),
             new("Hardware", t => t.Tool.Group == ToolGroup.Hardware),
-            new("Yours", t => t.IsOwn),
+            new("Yours", t => t.IsOwn || t.IsLinked),
         ];
         ToolView = CollectionViewSource.GetDefaultView(ToolRows);
         Group = ToolGroups[0];
@@ -129,7 +130,7 @@ public sealed partial class AppModel : Observable
         // Whatever was removed last time had its chance to come back.
         await Try(() => Locked(_library.ClearAside));
         _tuner = _install?.ConfigPath is null ? null : new Tuner(env, _install);
-        _tools.Folder = Path.Combine(_library.Root, Library.ToolsFolder);
+        (_tools.Folder, _tools.Linked) = (Path.Combine(_library.Root, Library.ToolsFolder), _state.LinkedTools);
         Addons.Clear();
         Selected = null;
         ToolRows.Clear();
@@ -217,7 +218,7 @@ public sealed partial class AppModel : Observable
         }
     }
 
-    private static string Explain(Exception e) => e switch
+    internal static string Explain(Exception e) => e switch
     {
         System.Net.Http.HttpRequestException => "Couldn't get online. Check your connection, then try again.",
         UnauthorizedAccessException => "Windows blocked that. Another program may be using the files, or they need admin rights.",
@@ -733,11 +734,13 @@ public sealed partial class AppModel : Observable
         foreach (var row in Essentials.Except(leads)) Others.Add(row);
     }
 
+    private static bool IsGoodPicture(string file) => Pictures.Read(file, 800) is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >= 320, PixelHeight: >= 160 } p
+        && p.PixelWidth >= p.PixelHeight * 0.9 && p.PixelWidth <= p.PixelHeight * 3.4;
+
     private async Task LoadPicture(PickRow row)
     {
         // Small pictures are usually logos or buttons, so look on for a real one.
-        row.Own = await Task.Run(() => _picks.Look(row.Pick, file => Pictures.Read(file, 800) is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >= 320, PixelHeight: >= 160 } p
-            && p.PixelWidth >= p.PixelHeight * 0.9 && p.PixelWidth <= p.PixelHeight * 3.4));
+        row.Own = await Task.Run(() => _picks.Look(row.Pick, IsGoodPicture));
         if (row.Own.Picture is not { } file) return;
         row.Picture = await Task.Run(() => Pictures.Read(file, 640));
         if (row.Pick.Tool is null && await Task.Run(() => Pictures.Read(file, 1600)) is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >= 1100 } large && IsPhoto(large)) row.Large = large;
@@ -1228,6 +1231,7 @@ public sealed partial class AppModel : Observable
         {
             foreach (var (tool, reason) in Tools.Catalog.Select(t => (t, t.Suggest(Hardware))).OrderByDescending(t => t.Item2 is not null))
                 ToolRows.Add(new ToolRow(tool, reason, this));
+            foreach (var (id, linked) in _state.LinkedTools) ToolRows.Add(new ToolRow(Tools.ToolFor(id, linked), null, this));
             foreach (var (id, own) in _state.Tools.Where(t => t.Value.Path is not null && !IsStudio(t.Key))) ToolRows.Add(OwnRow(id, own));
         }
         await FindInstalled();
@@ -1241,7 +1245,8 @@ public sealed partial class AppModel : Observable
             }
             catch (InvalidDataException e)
             {
-                row.Error = Explain(e);
+                // A linked project may only have early versions, and the one that was picked still works.
+                row.Error = row.IsLinked ? null : Explain(e);
             }
             catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException or TaskCanceledException)
             {
@@ -1252,8 +1257,18 @@ public sealed partial class AppModel : Observable
 
     private async Task FindInstalled()
     {
+        if (await Task.Run(_tools.Recognise))
+        {
+            _state.Save(_env);
+            foreach (var row in ToolRows.Where(r => r.IsLinked && _state.LinkedTools.ContainsKey(r.Tool.Id))) row.Tool = Tools.ToolFor(row.Tool.Id, _state.LinkedTools[row.Tool.Id]);
+        }
         var installed = await Task.Run(_tools.Installed);
-        foreach (var row in ToolRows) row.Installed = row.IsOwn ? OwnProgram(row.Tool) : installed.GetValueOrDefault(row.Tool.Id);
+        foreach (var row in ToolRows)
+        {
+            var before = row.Installed?.Program;
+            row.Installed = row.IsOwn ? OwnProgram(row.Tool) : installed.GetValueOrDefault(row.Tool.Id);
+            if (row.IsLinked && row.Installed?.Program is { } program && program != before) _ = LoadPicture(row);
+        }
         foreach (var group in ToolGroups) group.Count = ToolRows.Count(group.Match);
         ToolView.Refresh();
     }
@@ -1264,6 +1279,9 @@ public sealed partial class AppModel : Observable
     private async Task LoadPicture(ToolRow row)
     {
         if (row.IsOwn) row.Picture = Pictures.IconOf(row.Tool.Program!);
+        else if (row.IsLinked && row.Installed?.Program is { } program && Pictures.IconOf(program) is { } icon) row.Picture = icon;
+        // The picture of a person isn't one of their program.
+        else if (row.IsLinked && !_state.LinkedTools[row.Tool.Id].Team) return;
         else if (await _tools.Picture(row.Tool) is { } file) row.Picture = await Task.Run(() => Pictures.Read(file, 160));
     }
 
@@ -1276,6 +1294,12 @@ public sealed partial class AppModel : Observable
 
     public async Task InstallTool(ToolRow row)
     {
+        if (row.IsLinked)
+        {
+            await Try(async () => { if (await InstallLinked(row, row.Newest ?? await _tools.Latest(row.Tool))) _state.Save(_env); });
+            await FindInstalled();
+            return;
+        }
         row.Busy = true;
         row.Progress = 0;
         await Try(async () =>
@@ -1289,13 +1313,14 @@ public sealed partial class AppModel : Observable
 
     public async Task RemoveTool(ToolRow row)
     {
-        if (row.IsOwn)
+        if (row.IsOwn || row.IsLinked && !row.IsInstalled)
         {
             _state.Tools.Remove(row.Tool.Id);
+            _state.LinkedTools.Remove(row.Tool.Id);
             _state.Save(_env);
             ToolRows.Remove(row);
             await FindInstalled();
-            Say($"Took {row.Name} off the list. The program itself is still on your PC.");
+            Say(row.IsOwn ? $"Took {row.Name} off the list. The program itself is still on your PC." : $"Took {row.Name} off the list.");
             return;
         }
         if (row.Installed is not { } installed) return;

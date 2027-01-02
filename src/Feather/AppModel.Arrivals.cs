@@ -55,6 +55,8 @@ public sealed class InstallItem : Observable
     public string Short => string.Join(". ", new[] { Verdict.Title, Inside, _old is null ? "" : _old == Mod.Version ? "You have this version" : $"Replaces {(_old.Length > 0 ? _old : "your copy")}" }.Where(t => t.Length > 0));
     /// <summary>Tells variants apart that share a name.</summary>
     public string Inside { get; set; } = "";
+    /// <summary>There's something to know before it goes in, even for someone who just asked for it.</summary>
+    public bool NeedsAsking => Verdict.Fit is Fit.Older or Fit.Unusable || _old is not null && _isNewer != true;
     public string Yes => Verdict.Fit is Fit.Older or Fit.Unusable || IsStepBack ? "Install anyway" : _old is null ? "Install" : _old == Mod.Version ? "Install again" : "Update";
     public bool Chosen { get; set => Set(ref field, value); }
     public ImageSource? Picture { get; private set => Set(ref field, value); }
@@ -129,9 +131,12 @@ public sealed partial class AppModel
     }
 
     /// <summary>Shows what these files hold, asks, and installs what was chosen.</summary>
-    public async Task Receive(IReadOnlyList<string> paths, Task<IReadOnlyList<Inspection>>? looking = null)
+    /// <param name="isChosen">The person just chose this to be installed, so they're only asked when there's something to know about it.</param>
+    /// <returns>The folder names of what was installed.</returns>
+    public async Task<IReadOnlyList<string>> Receive(IReadOnlyList<string> paths, Task<IReadOnlyList<Inspection>>? looking = null, bool isChosen = false)
     {
-        if (_installer is not { } installer || paths.Count == 0) return;
+        var done = new List<string>();
+        if (_installer is not { } installer || paths.Count == 0) return done;
         var unpacked = new Dictionary<string, Staged>(StringComparer.OrdinalIgnoreCase);
         var job = (JobRow?)null;
         try
@@ -161,8 +166,7 @@ public sealed partial class AppModel
             job = null;
 
             var sheet = SheetFor(looks);
-            var go = await Ask(sheet) && sheet.CanGo;
-            var done = new List<string>();
+            var go = (isChosen && sheet is { One.NeedsAsking: false, Refused.Count: 0 } || await Ask(sheet)) && sheet.CanGo;
             foreach (var look in go ? looks : [])
             {
                 var chosen = sheet.Items.Where(i => i.Chosen && i.Source == look.Source).Select(i => i.Found.Inside).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -182,6 +186,7 @@ public sealed partial class AppModel
             foreach (var left in unpacked.Values) await Locked(() => installer.Discard(left.Folder));
             await Task.Run(() => _inspector?.Forget());
         }
+        return done;
     }
 
     private InstallSheet SheetFor(IReadOnlyList<Inspection> looks)

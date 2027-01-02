@@ -152,6 +152,7 @@ public sealed partial class Inspector(string room, string? library, string? comm
         {
             cancel.ThrowIfCancellationRequested();
             var inside = home.Length > 0 ? home : Path.GetFileNameWithoutExtension(source);
+            if (home.Length > 0 && !home.Contains('/') && entries.All(e => e.Name.StartsWith(home + "/", StringComparison.OrdinalIgnoreCase))) inside = Installer.OwnName(home, source);
             var id = inside[(inside.LastIndexOf('/') + 1)..];
             if (!Paths.SafeName(id)) continue;
             var folder = Path.Combine(shelf, found.Count.ToString(), id);

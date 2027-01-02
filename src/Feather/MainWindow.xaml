@@ -214,6 +214,46 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- The link of a GitHub project, and what can be installed from it. -->
+        <DataTemplate DataType="{x:Type app:LinkSheet}">
+            <StackPanel Width="560">
+                <TextBlock Text="Install from GitHub" Style="{StaticResource Heading}"/>
+                <TextBox Loaded="FocusText" Text="{Binding Link, UpdateSourceTrigger=PropertyChanged}" Tag="Paste the link of a project" Margin="0,12,0,0" AutomationProperties.Name="Link of a GitHub project"/>
+                <TextBlock Text="{Binding Hint}" Style="{StaticResource Quiet}" Margin="2,10,0,0" Visibility="{Binding IsEmpty, Converter={StaticResource Show}}"/>
+                <StackPanel Margin="2,14,0,4" Visibility="{Binding IsLooking, Converter={StaticResource Show}}">
+                    <TextBlock Text="Looking at the project" Style="{StaticResource Quiet}"/>
+                    <ui:Meter Value="-1" Height="3" Width="180" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                </StackPanel>
+                <StackPanel Margin="0,16,0,0" Visibility="{Binding Found, Converter={StaticResource Any}}">
+                    <DockPanel>
+                        <ui:AddonArt Picture="{Binding Picture}" Blank="{DynamicResource Hover}" Mark="{DynamicResource MarkUp}" KeepsLogos="True" Radius="10" Width="148" Height="88" Margin="0,0,16,0" VerticalAlignment="Top"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}" FontSize="19" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Found.By, StringFormat='By {0}'}" Style="{StaticResource Quiet}"/>
+                            <TextBlock Text="{Binding What}" Style="{StaticResource Body}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="42" Margin="0,4,0,0" ToolTip="{Binding What}" Visibility="{Binding What, Converter={StaticResource Any}}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <ListBox ItemsSource="{Binding Offers}" SelectedItem="{Binding Chosen}" Style="{StaticResource Rows}" MaxHeight="230" Margin="0,14,0,0" AutomationProperties.Name="File to install" Visibility="{Binding HasOffers, Converter={StaticResource Show}}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Strong}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                    <TextBlock Text="{Binding Facts}" Style="{StaticResource Quiet}" FontSize="13"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Text="{Binding Note}" Style="{StaticResource Quiet}" Margin="2,12,0,0" Visibility="{Binding Note, Converter={StaticResource Any}}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding Problem}" Style="{StaticResource Body}" Foreground="{DynamicResource Caution}" TextWrapping="Wrap" Margin="2,12,0,0" Visibility="{Binding Problem, Converter={StaticResource Any}}"/>
+                <DockPanel Margin="0,20,0,0" LastChildFill="False">
+                    <Button Content="{Binding Yes}" Style="{StaticResource Primary}" DockPanel.Dock="Right" Click="SheetYes" Margin="8,0,0,0" IsDefault="True" IsEnabled="{Binding CanGo}"/>
+                    <Button Content="Cancel" Style="{StaticResource Text}" DockPanel.Dock="Right" Click="SheetNo" IsCancel="True"/>
+                    <Button Content="Open its page" Click="OpenLinkPage" Visibility="{Binding Page, Converter={StaticResource Any}}"/>
+                </DockPanel>
+            </StackPanel>
+        </DataTemplate>
+
         <!-- A newer Feather, or what the last update brought. -->
         <DataTemplate DataType="{x:Type app:FeatherSheet}">
             <StackPanel Width="500">

@@ -292,13 +292,15 @@ public sealed class CleanRow(CleanItem item, double share, Action changed) : Obs
 /// <summary>A tool from the catalog, or a program the person added.</summary>
 public sealed class ToolRow(Tool tool, string? reason, AppModel model) : Observable
 {
-    public Tool Tool { get; } = tool;
+    public Tool Tool { get; set { if (Set(ref field, value)) Raise(""); } } = tool;
     public string Name => Tool.Name;
     public string What => Tool.What;
     public string Licence => Tool.Licence;
     public string? Reason => IsInstalled ? null : reason;
     public bool IsSuggested => reason is not null;
     public bool IsOwn => Tool.Kind == ToolKind.Own;
+    /// <summary>Added with the link of its project.</summary>
+    public bool IsLinked => Tool.Group == ToolGroup.Linked;
     public Release? Newest { get; set { if (Set(ref field, value)) Raise(""); } }
     public InstalledTool? Installed { get; set { if (Set(ref field, value)) Raise(""); } }
     public string? Error { get; set => Set(ref field, value); }
@@ -312,7 +314,8 @@ public sealed class ToolRow(Tool tool, string? reason, AppModel model) : Observa
     public bool HasUpdate => Installed is { Version.Length: > 0 } here && Newest is not null && Versions.Newer(here.Version, Newest.Version) == true;
     /// <summary>It has a window to open, so it can also follow the sim.</summary>
     public bool CanFollow => Installed?.Program is not null;
-    public string RemoveLabel => IsOwn ? "Take off this list" : "Uninstall";
+    public bool CanRemove => IsInstalled || IsOwn || IsLinked;
+    public string RemoveLabel => IsOwn || !IsInstalled ? "Take off this list" : "Uninstall";
     public string Action => !IsInstalled ? "Install" : HasUpdate ? "Update" : CanFollow ? "Open" : "Reinstall";
 
     public string Status

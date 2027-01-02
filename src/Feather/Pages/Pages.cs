@@ -130,6 +130,7 @@ public partial class LibraryPage : UserControl
         PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape && IsPicking) { StopPicking(); e.Handled = true; } };
     }
 
+    private void PasteLink(object sender, RoutedEventArgs e) => _ = _model.PasteLink(forTools: false);
     public void FocusSearch() => Dispatcher.BeginInvoke(() => { Find.Focus(); Find.SelectAll(); });
 
     // --- Several mods at once ---
@@ -345,6 +346,7 @@ public partial class ToolsPage : UserControl
 {
     public ToolsPage() => InitializeComponent();
     private void Retry(object sender, RoutedEventArgs e) => _ = App.Model.LoadTools();
+    private void PasteLink(object sender, RoutedEventArgs e) => _ = App.Model.PasteLink(forTools: true);
 
     private void Use(object sender, RoutedEventArgs e)
     {

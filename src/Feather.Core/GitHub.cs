@@ -72,15 +72,18 @@ public sealed partial class GitHub(Env env)
         Read($"repos/{repo}/releases/latest", repo.Replace('/', '-'), keep ?? TimeSpan.FromHours(6), cancel);
 
     /// <summary>One release by its tag, for projects that keep a separate one for each sim. Null means the newest.</summary>
-    public Task<string> ReleaseJson(string repo, string? tag, CancellationToken cancel = default) => tag is null ? LatestJson(repo, cancel) :
-        Read($"repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}", (repo + "-" + tag).Replace('/', '-'), TimeSpan.FromHours(6), cancel);
+    public Task<string> ReleaseJson(string repo, string? tag, CancellationToken cancel = default, TimeSpan? keep = null) => tag is null ? LatestJson(repo, cancel, keep) :
+        Read($"repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}", FileName().Replace(repo + "-" + tag, "-"), keep ?? TimeSpan.FromHours(6), cancel);
 
     /// <summary>The first file in a release that fits, or null. Only files in the project's own releases count.</summary>
-    public static Release? Find(string repo, string pattern, string json)
+    public static Release? Find(string repo, string pattern, string json) => FilesOf(repo, json, pattern).FirstOrDefault();
+
+    /// <summary>The files in a release, in the order GitHub gives them.</summary>
+    public static IEnumerable<Release> FilesOf(string repo, string json, string pattern = "")
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        if (!root.TryGetProperty("assets", out var assets)) return null;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("assets", out var assets)) yield break;
         foreach (var asset in assets.EnumerateArray())
         {
             var name = asset.GetProperty("name").GetString()!;
@@ -94,8 +97,8 @@ public sealed partial class GitHub(Env env)
             // A tag like "assets/msfs2024/stable" keeps its name and gets new files, so those go by the file's date.
             var rolling = tag.Contains('/') && asset.TryGetProperty("updated_at", out var changed) && changed.ValueKind == JsonValueKind.String;
             if (rolling) published = asset.GetProperty("updated_at").GetDateTime();
-            return new Release(
-                rolling ? published.ToString("yyyy-MM-dd") : CleanVersion().Replace(tag, ""),
+            yield return new Release(
+                rolling ? published.ToString("yyyy-MM-dd") : VersionOf(tag),
                 published,
                 name, url, asset.GetProperty("size").GetInt64(),
                 digest.StartsWith("sha256:") ? digest[7..] : "")
@@ -103,16 +106,32 @@ public sealed partial class GitHub(Env env)
                 News = root.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "",
             };
         }
-        return null;
+    }
+
+    public static string VersionOf(string tag) => CleanVersion().Replace(tag, "");
+
+    /// <summary>The name of a release, or null when there is none.</summary>
+    public static string? TagOf(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("tag_name", out var tag) ? tag.GetString() : null;
+    }
+
+    /// <summary>The releases in a list of them, the newest first.</summary>
+    public static IEnumerable<string> EachOf(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.ValueKind == JsonValueKind.Array ? [.. doc.RootElement.EnumerateArray().Select(r => r.GetRawText())] : [];
     }
 
     /// <summary>A pattern that finds the same file in the next release, whatever its version number is.</summary>
     public static string PatternFor(string file) => "^" + VersionInName().Replace(Regex.Escape(file), @"\d+(\.\d+)*") + "$";
 
     /// <summary>Downloads a file and keeps it only when it matches the checksum GitHub published.</summary>
-    public static async Task Download(Release release, string file, IProgress<double>? progress, CancellationToken cancel)
+    /// <param name="known">How many bytes there have to be, for a file without a checksum that the person was told about. Below 0 when that isn't known either.</param>
+    public static async Task Download(Release release, string file, IProgress<double>? progress, CancellationToken cancel, long? known = null)
     {
-        if (release.Sha256.Length == 0)
+        if (release.Sha256.Length == 0 && known is null)
             throw new InvalidDataException($"GitHub has no checksum for {release.File}, so Feather can't confirm the download. Get it from its page instead.");
         var free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(file))!).AvailableFreeSpace;
         if (free < release.Size) throw new IOException($"Not enough space. The download is {Files.Size(release.Size)} and the drive has {Files.Size(free)} free.");
@@ -131,11 +150,13 @@ public sealed partial class GitHub(Env env)
                 {
                     await target.WriteAsync(buffer.AsMemory(0, read), cancel);
                     done += read;
-                    progress?.Report(Math.Min(1, done / (double)Math.Max(1, release.Size)));
+                    progress?.Report(known < 0 ? -1 : Math.Min(1, done / (double)Math.Max(1, release.Size)));
                 }
+                if (known >= 0 && done != known) throw new InvalidDataException("The download isn't the size GitHub says it is, so it was deleted. Try again.");
             }
-            await using (var check = File.OpenRead(partial))
+            if (release.Sha256.Length > 0)
             {
+                await using var check = File.OpenRead(partial);
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(check, cancel));
                 if (!hash.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The download doesn't match the checksum GitHub published, so it was deleted. Try again.");
@@ -152,8 +173,11 @@ public sealed partial class GitHub(Env env)
     /// Whether a released zip is a mod that can be installed as it is. Reads only the list of names at the
     /// end of the file. Archives that come with their own installer are left to their own page.
     /// </summary>
-    public static async Task<bool> HoldsMod(Release release, CancellationToken cancel = default) =>
-        await ListOf(release, cancel) is { } list && IsMod([.. FilesIn(list).Select(f => f.Name)]);
+    public static async Task<bool> HoldsMod(Release release, CancellationToken cancel = default) => await NamesIn(release, cancel) is { } names && IsMod(names);
+
+    /// <summary>The names of the files in a released zip, or null when its list can't be read from here.</summary>
+    public static async Task<IReadOnlyList<string>?> NamesIn(Release release, CancellationToken cancel = default) =>
+        await ListOf(release, cancel) is { } list ? [.. FilesIn(list).Select(f => f.Name)] : null;
 
     /// <summary>
     /// The first file in a released zip that's wanted, without downloading the rest. Mods carry a picture of
@@ -223,11 +247,19 @@ public sealed partial class GitHub(Env env)
     /// <summary>True when the files are one or more packages near the top, with no program beside them.</summary>
     public static bool IsMod(IReadOnlyCollection<string> names)
     {
-        static string Folder(string name) => name[..(name.LastIndexOf('/') + 1)];
-        var manifests = names.Where(n => n.EndsWith("manifest.json", StringComparison.OrdinalIgnoreCase)).Select(Folder).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var packages = names.Where(n => n.EndsWith("layout.json", StringComparison.OrdinalIgnoreCase)).Select(Folder).Where(manifests.Contains).ToList();
-        return packages.Any(p => p.Count(c => c == '/') <= 3)
+        var packages = ModsIn(names);
+        return packages.Count > 0
             && !names.Any(n => Path.GetExtension(n).ToLowerInvariant() is ".exe" or ".msi" or ".bat" or ".cmd" or ".ps1" && !packages.Any(p => n.StartsWith(p, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>The folders near the top that hold a finished package, each with a slash at its end. The top itself is an empty name.</summary>
+    public static List<string> ModsIn(IReadOnlyCollection<string> names)
+    {
+        static string Folder(string name) => name[..(name.LastIndexOf('/') + 1)];
+        static bool Named(string path, string name) => path.AsSpan(path.LastIndexOf('/') + 1).Equals(name, StringComparison.OrdinalIgnoreCase);
+        var manifests = names.Where(n => Named(n, "manifest.json")).Select(Folder).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var packages = names.Where(n => Named(n, "layout.json")).Select(Folder).Where(manifests.Contains).ToList();
+        return packages.Any(p => p.Count(c => c == '/') <= 3) ? packages : [];
     }
 
     /// <summary>The project a web address belongs to, as owner/name, or null.</summary>
@@ -241,6 +273,9 @@ public sealed partial class GitHub(Env env)
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*", 0.5));
         return http;
     }
+
+    [GeneratedRegex(@"[^A-Za-z0-9._-]")]
+    private static partial Regex FileName();
 
     [GeneratedRegex(@"^v(?=\d)", RegexOptions.IgnoreCase)]
     private static partial Regex CleanVersion();

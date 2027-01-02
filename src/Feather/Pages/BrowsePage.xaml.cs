@@ -365,6 +365,7 @@ public partial class BrowsePage : UserControl
 
     // --- Recommended ---
 
+    private void PasteLink(object sender, RoutedEventArgs e) => _ = _model.PasteLink(forTools: false);
     private void Refresh(object sender, RoutedEventArgs e) => _ = _model.LoadPicks(again: true);
     private void OpenList(object sender, RoutedEventArgs e) => _ = Open((string)((FrameworkElement)sender).Tag);
 

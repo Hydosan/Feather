@@ -28,6 +28,7 @@
         <ScrollViewer x:Name="Picks" Grid.Row="2" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="28,2,12,0">
             <StackPanel Margin="0,0,16,28">
                 <DockPanel Margin="0,0,0,10">
+                    <Button DockPanel.Dock="Right" Content="Paste a GitHub link" Click="PasteLink" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="Installs a mod from its project on GitHub. Ctrl+V works too."/>
                     <Button DockPanel.Dock="Right" Content="Show others" Click="Refresh" VerticalAlignment="Center" ToolTip="Picks a new set now. It also changes by itself every day."/>
                     <StackPanel>
                         <TextBlock Text="Worth having" Style="{StaticResource Heading}"/>

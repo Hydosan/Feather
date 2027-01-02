@@ -39,6 +39,7 @@ public partial class MainWindow : Window
             e.Handled = true;
         };
         SizeChanged += (_, _) => Scale();
+        Activated += (_, _) => _model.CameBack();
         Strip.Height = _model.Jobs.Count * JobHeight; // Loading may already have had something to say.
         _model.Jobs.CollectionChanged += (_, _) => Strip.To(HeightProperty, _model.Jobs.Count * JobHeight, 220, Strip.ActualHeight);
         Strip.SizeChanged += (_, _) => SheetCard.Margin = new Thickness(0, 0, 0, Strip.ActualHeight); // Messages stay readable below a sheet.
@@ -53,10 +54,19 @@ public partial class MainWindow : Window
             if (Keyboard.Modifiers != ModifierKeys.Control || _model.Sheet is not null) return;
             if (e.Key is Key.Z && _model.HasUndo && Keyboard.FocusedElement is not TextBox) _ = _model.GoBack();
             else if (e.Key is >= Key.D1 and <= Key.D7) Nav.SelectedIndex = e.Key - Key.D1;
+            else if (e.Key == Key.V && (Keyboard.FocusedElement is not TextBox box || box == Library.Find) && Pasted()) { }
             else if (e.Key == Key.F && _model.ShowsLibrary) { Nav.SelectedIndex = (int)Screen.Library; Library.FocusSearch(); }
             else return;
             e.Handled = true;
         };
+    }
+
+    /// <summary>Ctrl+V anywhere, with a GitHub link copied, shows what can be installed from it.</summary>
+    internal bool Pasted()
+    {
+        if (AppModel.Copied() is not { } link) return false;
+        _ = _model.PasteLink(_model.Screen == Screen.Tools, link);
+        return true;
     }
 
     /// <summary>Draws everything larger when asked, as far as the window has room for it.</summary>
@@ -171,6 +181,13 @@ public partial class MainWindow : Window
 
     private void SheetYes(object sender, RoutedEventArgs e) => _model.Sheet?.Result.TrySetResult(true);
     private void SheetNo(object sender, RoutedEventArgs e) => _model.Sheet?.Result.TrySetResult(false);
+    private void OpenLinkPage(object sender, RoutedEventArgs e)
+    {
+        if (_model.Sheet is not LinkSheet { Page: { } page } sheet) return;
+        sheet.Result.TrySetResult(false);
+        _model.OpenPage(page);
+    }
+
     private void ScrimClicked(object sender, MouseButtonEventArgs e) => _model.Sheet?.Result.TrySetResult(false);
 
     private void FocusText(object sender, RoutedEventArgs e)

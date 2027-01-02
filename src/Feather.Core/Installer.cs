@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Text.RegularExpressions;
 
 namespace Feather.Core;
 
@@ -12,7 +13,7 @@ public sealed record StagedPackage(string Path, Addon Info, string? ReplacesVers
 public sealed record Staged(string Folder, string Source, IReadOnlyList<StagedPackage> Packages);
 
 /// <summary>Installs mods from archives or folders, whatever shape they were packed in.</summary>
-public sealed class Installer(Library library)
+public sealed partial class Installer(Library library)
 {
     private const string Damaged = "This archive is damaged or only partly downloaded. Download it again.";
     private static readonly string[] Archives = [".zip", ".rar", ".7z", ".tar", ".gz", ".tgz"];
@@ -42,6 +43,10 @@ public sealed class Installer(Library library)
                 Directory.CreateDirectory(folder);
                 Directory.Move(wrapped, Path.Combine(folder, Path.GetFileNameWithoutExtension(source)));
             }
+            else if (Directory.GetFileSystemEntries(folder) is [var only] && Library.IsPackage(only) && OwnName(Path.GetFileName(only), source) is var name && name != Path.GetFileName(only))
+            {
+                Directory.Move(only, Path.Combine(folder, name));
+            }
             var found = Library.FindPackages(folder, 8).ToList();
             if (found.Count == 0)
             {
@@ -69,6 +74,22 @@ public sealed class Installer(Library library)
             throw;
         }
     }
+
+    /// <summary>
+    /// GitHub packs a project's own files in a folder with the branch or version behind its name. The sim goes by
+    /// that folder's name, so a mod would be another one with each version.
+    /// </summary>
+    internal static string OwnName(string folder, string archive)
+    {
+        var name = BranchBehind().Replace(folder, "");
+        var packed = Path.GetFileNameWithoutExtension(archive);
+        return name == folder && folder.StartsWith(packed + "-", StringComparison.OrdinalIgnoreCase) && VersionOnly().IsMatch(folder[(packed.Length + 1)..]) ? packed : name;
+    }
+
+    [GeneratedRegex(@"(?<=.)-(HEAD|main|master|[0-9a-f]{40})$")]
+    private static partial Regex BranchBehind();
+    [GeneratedRegex(@"^v?\d+(\.\d+)+[\w.-]*$", RegexOptions.IgnoreCase)]
+    private static partial Regex VersionOnly();
 
     /// <summary>Files the chosen packages in the library and, when the sim is on this PC, turns them on.</summary>
     public List<string> Commit(Staged staged, IEnumerable<StagedPackage> chosen, IReadOnlyList<Addon> current)

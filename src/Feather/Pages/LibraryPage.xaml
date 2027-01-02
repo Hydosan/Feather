@@ -8,6 +8,7 @@
             <DockPanel Grid.ColumnSpan="2" Margin="0,0,16,10">
                 <Button Style="{StaticResource Glyph}" Content="&#xE895;" Click="CheckUpdates" DockPanel.Dock="Right" Margin="4,0,0,0" ToolTip="Check for newer versions" AutomationProperties.Name="Check for newer versions"/>
                 <Button Content="Install from a file" Style="{StaticResource Primary}" Click="InstallFile" DockPanel.Dock="Right" ToolTip="Or drop a zip, 7z, rar or folder anywhere in this window"/>
+                <Button Content="Paste a GitHub link" Click="PasteLink" DockPanel.Dock="Right" Margin="0,0,8,0" ToolTip="Installs a mod from its project on GitHub. Ctrl+V works too."/>
                 <Button x:Name="UpdateButton" Content="{Binding UpdateLabel}" Click="UpdateAll" DockPanel.Dock="Right" Margin="0,0,8,0" ToolTip="See what's new, then update them together" Visibility="{Binding UpdateCount, Converter={StaticResource Any}}"/>
                 <Button x:Name="PickButton" Content="Select" Click="TogglePicking" DockPanel.Dock="Right" Margin="0,0,8,0" ToolTip="Choose several mods to change together. Ctrl or Shift and a click works too." Visibility="{Binding HasNoMods, Converter={StaticResource Hide}}"/>
                 <TextBox x:Name="Find" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=120}" Tag="Search your mods" Width="320" HorizontalAlignment="Left" Margin="0,0,16,0" AutomationProperties.Name="Search your mods"/>

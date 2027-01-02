@@ -49,6 +49,27 @@ public sealed class ToolChoice
     public bool Closes { get; set; }
 }
 
+/// <summary>A tool that was added with the link of its GitHub project.</summary>
+public sealed class LinkedTool
+{
+    public string Repo { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string What { get; set; } = "";
+    /// <summary>Made by an organisation, whose picture is a logo and not someone's face.</summary>
+    public bool Team { get; set; }
+    public ToolKind Kind { get; set; }
+    /// <summary>Which of the files in a release it is.</summary>
+    public string Asset { get; set; } = "";
+    /// <summary>The program to open, once that's known.</summary>
+    public string? Program { get; set; }
+    /// <summary>What Windows calls it in its list of apps, once its setup has run.</summary>
+    public string InstalledName { get; set; } = "";
+    /// <summary>The apps that were in that list before its setup ran, to see which one is new.</summary>
+    public List<string>? Before { get; set; }
+    /// <summary>The release that's in the Feather folder, for one without a setup.</summary>
+    public string? Release { get; set; }
+}
+
 public enum Look { Windows, Light, Dark }
 
 public enum TextSize { Windows, Normal, Large, Larger }
@@ -90,6 +111,8 @@ public sealed class State
     public string? RanVersion { get; set; }
     public Dictionary<string, ModChoice> Mods { get; set; } = [];
     public Dictionary<string, ToolChoice> Tools { get; set; } = [];
+    /// <summary>Tools added with a link, by id.</summary>
+    public Dictionary<string, LinkedTool> LinkedTools { get; set; } = [];
     public bool BlocksAds { get; set; } = true;
     /// <summary>Sites the person wants to see ads on.</summary>
     public List<string> AdsAllowedOn { get; set; } = [];

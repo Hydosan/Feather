@@ -554,7 +554,7 @@ internal static class More
     ];
 
     /// <summary>A small server on this PC that sends parts of a file, and counts how much.</summary>
-    private sealed class Ranged : IDisposable
+    internal sealed class Ranged : IDisposable
     {
         private readonly System.Net.HttpListener _server = new();
         public string Address { get; }
@@ -577,10 +577,10 @@ internal static class More
             while (_server.IsListening)
             {
                 var c = await _server.GetContextAsync();
-                var range = System.Text.RegularExpressions.Regex.Match(c.Request.Headers["Range"]!, @"^bytes=(\d+)-(\d+)$");
-                var part = All[int.Parse(range.Groups[1].Value)..Math.Min(All.Length, int.Parse(range.Groups[2].Value) + 1)];
+                var range = System.Text.RegularExpressions.Regex.Match(c.Request.Headers["Range"] ?? "", @"^bytes=(\d+)-(\d+)$");
+                var part = range.Success ? All[int.Parse(range.Groups[1].Value)..Math.Min(All.Length, int.Parse(range.Groups[2].Value) + 1)] : All;
                 Sent += part.Length;
-                (c.Response.StatusCode, c.Response.ContentLength64) = (206, part.Length);
+                (c.Response.StatusCode, c.Response.ContentLength64) = (range.Success ? 206 : 200, part.Length);
                 await c.Response.OutputStream.WriteAsync(part);
                 c.Response.Close();
             }

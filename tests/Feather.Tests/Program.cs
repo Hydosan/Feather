@@ -580,7 +580,7 @@ var tests = new (string Name, Action<Fixture> Run)[]
 var filter = args.FirstOrDefault() ?? "";
 var failed = 0;
 var clock = Stopwatch.StartNew();
-var selected = tests.Concat(More.Tests).Where(t => t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+var selected = tests.Concat(More.Tests).Concat(LinkTests.All).Where(t => t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
 // Each test has its own folder, so they can run side by side.
 Parallel.ForEach(selected, new ParallelOptions { MaxDegreeOfParallelism = 8 }, test =>
 {

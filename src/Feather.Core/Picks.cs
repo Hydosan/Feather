@@ -141,7 +141,7 @@ public sealed partial class Picks(Env env, GitHub github)
     /// <summary>A number that changes completely when one letter does, and is the same on every PC.</summary>
     private static int HashOf(string text) => BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 
-    private static string Title(string name) => Separators().Replace(name, " ").Trim();
+    internal static string Title(string name) => Separators().Replace(name, " ").Trim();
 
     /// <summary>
     /// What a project's own front page shows: a real picture, its title and its first words.

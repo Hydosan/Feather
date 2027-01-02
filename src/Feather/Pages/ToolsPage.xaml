@@ -4,7 +4,8 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <StackPanel Margin="0,0,16,14">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Add a program" Click="Add" VerticalAlignment="Center" ToolTip="Any program on this PC, such as a charts or network client"/>
+                <Button DockPanel.Dock="Right" Content="Paste a GitHub link" Click="PasteLink" VerticalAlignment="Center" ToolTip="Installs a program from its project on GitHub. Ctrl+V works too."/>
+                <Button DockPanel.Dock="Right" Content="Add a program" Click="Add" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="Any program on this PC, such as a charts or network client"/>
                 <StackPanel>
                     <TextBlock Text="Free and open source tools" Style="{StaticResource Heading}"/>
                     <TextBlock Style="{StaticResource Quiet}" Text="Straight from each developer's GitHub page. Every download is checked before it opens."/>
@@ -37,7 +38,7 @@
                                         </StackPanel>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                                        <Button Content="{Binding RemoveLabel}" Style="{StaticResource Small}" Click="Remove" Visibility="{Binding IsInstalled, Converter={StaticResource Show}}"/>
+                                        <Button Content="{Binding RemoveLabel}" Style="{StaticResource Small}" Click="Remove" Visibility="{Binding CanRemove, Converter={StaticResource Show}}"/>
                                         <Button Content="GitHub" Style="{StaticResource Small}" Click="OpenPage" Visibility="{Binding HasPage, Converter={StaticResource Show}}"/>
                                     </StackPanel>
                                     <Button x:Name="Main" Grid.Column="3" Content="{Binding Action}" Style="{StaticResource Primary}" Padding="10,8" Click="Use" VerticalAlignment="Center" HorizontalContentAlignment="Center" Visibility="{Binding Idle, Converter={StaticResource Show}}"/>
