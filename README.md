@@ -4,7 +4,7 @@ A content manager and launcher for Microsoft Flight Simulator 2024. Mods, graphi
 
 ![Home](docs/pictures/home.png)
 
-> **Work in progress.** This is a development version of 0.3. Its engine tests pass, but it hasn't been used with a real copy of FS2024 yet. Keep a backup of your Community folder. See [what isn't tested](#what-isnt-tested-yet).
+> **Early version.** Feather 0.3 passes its own tests, but it hasn't been used with a real copy of FS2024 yet. Keep a backup of your Community folder. See [what isn't tested](#what-isnt-tested-yet).
 
 ## What it does
 
@@ -44,7 +44,13 @@ You need Windows 10 or 11, the [.NET 10 SDK](https://dotnet.microsoft.com/downlo
 dotnet publish src\Feather -c Release -o dist\Feather
 ```
 
-Then open `dist\Feather\Feather.exe`. There's no ready-made download yet.
+Then open `dist\Feather\Feather.exe`. To make the setup program, `dist\Feather-Setup.exe`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup\build.ps1
+```
+
+It installs for you alone, needs no administrator, and can be removed in Windows' settings. It isn't signed, so Windows may warn about it. There's no ready-made download yet.
 
 ## Documentation
 
@@ -55,7 +61,7 @@ Then open `dist\Feather\Feather.exe`. There's no ready-made download yet.
 
 - Flying with a real FS2024 install, including frame counting and flight logging
 - Quick start. What it saves varies, and the Microsoft Store version may still play the video
-- Showing the studios' own apps inside Feather. If Windows blocks it, they're meant to open in their own window
-- The setup program isn't made yet, and Feather can't update itself yet
+- The studios' own apps inside Feather. It works with an old Windows program, a browser-based one and one that shows a start window first, but iniManager, the Fenix app and PMDG Operations Center themselves haven't been tried. Apps that run as administrator can't be held, so they keep their own window
+- Updating Feather from a real release. The setup program's update has been tried, and Feather looks for newer versions in this project's releases, but there are none yet
 
 Feather isn't affiliated with Microsoft, Asobo Studio, any mod site or any studio named here. Names and pictures of mods belong to their makers.

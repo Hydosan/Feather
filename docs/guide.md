@@ -42,4 +42,6 @@ Choose Smoother, Balanced or Sharper, check the list, and apply. **I prefer my o
 
 ![Settings](pictures/settings.png)
 
-Closing the window can leave Feather by the clock, so your tools still follow the sim. Right-click its icon there to quit. You can turn this off under **Feather**.
+Under **Feather** you can also make everything larger, and save or restore a backup of your presets, names, notes, pictures and settings. Feather follows Windows' high contrast themes by itself.
+
+Closing the window can leave Feather by the clock, so your tools still follow the sim. Right-click its icon there to quit. You can turn this off there too.

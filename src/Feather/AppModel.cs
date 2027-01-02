@@ -1339,11 +1339,11 @@ public sealed partial class AppModel : Observable
         {
             if (!HasSim) return "Flight Simulator 2024 isn't on this PC";
             if (SimRunning) return "You're flying";
-            var work = Fixable.Count(f => f);
+            // What Feather can't fix by itself, such as two mods that clash, still counts as something to look at.
+            var work = Checks.Count(c => !c.IsDone);
+            if (!Fixable.Any(f => f)) return work switch { 0 => "Ready to fly", 1 => "Ready, with one thing to check", _ => "Ready, with a few things to check" };
             return work switch
             {
-                0 when Checks.Any(c => !c.IsDone) => "Ready, with one thing to check",
-                0 => "Ready to fly",
                 1 => "One thing before you fly",
                 2 => "Two things before you fly",
                 _ => "Three things before you fly",

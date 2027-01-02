@@ -28,6 +28,15 @@ public partial class App : Application
         if (File.Exists(Path.Combine(AppContext.BaseDirectory, "stand-in.txt")))
         {
             // A copy of this program that only shows an empty window, for checking that tools open and close with the sim.
+            if (File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "stand-in.txt")) == "splash")
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var start = new Window { Title = "Stand-in start", Width = 300, Height = 180, Left = SystemParameters.VirtualScreenLeft - 900, Top = 60, WindowStyle = WindowStyle.None, WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false };
+                start.Show();
+                await Task.Delay(1200);
+                start.Close();
+                ShutdownMode = ShutdownMode.OnMainWindowClose;
+            }
             MainWindow = new Window { Title = "Stand-in", Width = 420, Height = 300, Left = SystemParameters.VirtualScreenLeft - 900, Top = 60, Background = Brushes.SteelBlue, WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false };
             MainWindow.Show();
             return;
@@ -136,7 +145,7 @@ public partial class App : Application
         }
         if (Option("--fly") is { } flight) _ = FlyNamed(flight);
 #if DEBUG
-        if (Option("--probe") is { } folder) _ = e.Args.Contains("--shots") ? Probe.TakePictures(window, folder) : Probe.Run(window, folder);
+        if (Option("--probe") is { } folder) _ = e.Args.Contains("--shots") ? Probe.TakePictures(window, folder) : Option("--part") is { } part ? Probe.RunPart(part, window, folder) : Probe.Run(window, folder);
 #endif
     }
 
@@ -267,7 +276,7 @@ public partial class App : Application
         }
         Set(back, "Bg", "Panel", "Card", "OnInk");
         Set(Mix(back, text, 0.22), "Hover");
-        Set(text, "Ink", "Muted", "Line", "Mark", "Good", "Caution", "Edge");
+        Set(text, "Ink", "Muted", "Line", "Mark", "MarkUp", "Good", "Caution", "Edge", "Rim");
         Set(SystemColors.HighlightColor, "Accent");
         Set(SystemColors.HighlightTextColor, "OnAccent");
         return colours;

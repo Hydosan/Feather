@@ -29,8 +29,8 @@ public sealed partial class AppModel
         var installed = await Task.Run(_tools.Installed);
         var tools = Tools.Catalog.Select(t => t.Id).Concat(_state.Tools.Keys).Concat(StudioRows.Select(s => s.Id)).Distinct()
             .Where(id => File.Exists(ProgramOf(id, installed))).Select(id => new ToolPick(id, NameOf(id), preset?.Tools.Contains(id) == true)).ToList();
-        var on = Addons.Count(a => a.IsOn && !a.IsBroken);
-        var sheet = new PresetSheet(preset, on, tools, HasSim);
+        var on = OnNow();
+        var sheet = new PresetSheet(preset, on.Count, preset is not null && on.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(preset.Addons), tools, HasSim);
         if (!await Ask(sheet))
         {
             if (sheet.Wants == PresetWish.Delete && preset is not null) await DeletePreset(preset);
@@ -325,6 +325,7 @@ public sealed partial class AppModel
 
     private void ShowNotice()
     {
+        Raise(nameof(HeroText));
         if (_state.Hunt is { } hunt)
         {
             var tried = Count(hunt.On.Count, "mod is", "mods are");

@@ -149,6 +149,43 @@ internal static class More
             Check.False(new SimLink().Listen(pipe + "-none", default).Result);
         }),
 
+        ("updates: finds a newer Feather only in its own project", f =>
+        {
+            var folder = Path.Combine(f.Env.Data, "releases");
+            Directory.CreateDirectory(folder);
+            string Answer(string tag, string file) => $$"""{"tag_name":"{{tag}}","published_at":"2027-01-02T00:00:00Z","assets":[{"name":"{{file}}","browser_download_url":"https://github.com/some/feather/releases/download/{{tag}}/{{file}}","size":5,"digest":"sha256:ab"}]}""";
+            SelfUpdate At(string version, string? repo = "some/feather") => new(f.Env, new GitHub(f.Env), repo, version);
+            var kept = Path.Combine(folder, "some-feather.json");
+            File.WriteAllText(kept, Answer("v0.4.0", "Feather-Setup.exe"));
+            Check.Equal("0.4.0", At("0.3.0").Newer().Result?.Version.TrimStart('v'));
+            Check.True(At("0.4.0").Newer().Result is null, "the same version");
+            Check.True(At("0.10.0").Newer().Result is null, "an older version");
+            Check.True(At("0.3.0", null).Newer().Result is null, "no project to look in");
+            File.WriteAllText(kept, Answer("v0.4.0", "Something-Else.exe"));
+            Check.True(At("0.3.0").Newer().Result is null, "another file");
+            File.WriteAllText(kept, "{}");
+            Check.True(At("0.3.0").Newer().Result is null, "no releases yet");
+        }),
+
+        ("picks: one project whose download is gone doesn't empty the list", f =>
+        {
+            var folder = Path.Combine(f.Env.Data, "releases");
+            Directory.CreateDirectory(folder);
+            string Repo(string name) => $$"""{"full_name":"some/{{name}}","name":"{{name}}","description":"A small airport","stargazers_count":9,"archived":false,"pushed_at":"2027-01-01T00:00:00Z"}""";
+            string Release(string name) => $$"""{"tag_name":"v1","published_at":"2027-01-01T00:00:00Z","assets":[{"name":"{{name}}.zip","browser_download_url":"https://github.com/some/{{name}}/releases/download/v1/{{name}}.zip","size":5,"digest":"sha256:ab"}]}""";
+            File.WriteAllText(Path.Combine(folder, "popular-mods.json"), $$"""{"items":[{{Repo("one")}},{{Repo("gone")}},{{Repo("two")}}]}""");
+            foreach (var topic in new[] { "msfs2024", "msfs2020" }) File.WriteAllText(Path.Combine(folder, $"popular-{topic}.json"), "{}");
+            foreach (var name in new[] { "one", "gone", "two" }) File.WriteAllText(Path.Combine(folder, $"some-{name}.json"), Release(name));
+            LiveList With(Func<Release, Exception?> problem) => new Picks(f.Env, new GitHub(f.Env)) { Opens = (release, _) => problem(release) is { } e ? Task.FromException<bool>(e) : Task.FromResult(true) }.Live(new(2027, 1, 2)).Result;
+
+            var offline = With(_ => new HttpRequestException("no connection"));
+            Check.Equal(3, offline.Picks.Count);
+            Check.True(offline.Limited is not null && offline.Picks.All(p => !p.Installs), "without a connection they still show, with their page");
+            var list = With(r => r.File == "gone.zip" ? new HttpRequestException("gone", null, System.Net.HttpStatusCode.NotFound) : null);
+            Check.Equal("some/one some/two", string.Join(' ', list.Picks.Select(p => p.Repo).Order()));
+            Check.True(list.Limited is null && list.Picks.All(p => p.Installs), "the others install as usual");
+        }),
+
         ("library: warns about a mod that needs another", f =>
         {
             Package(Path.Combine(f.Library.Root, "needs-off"), "Needs off", "SCENERY", ["scenery/a/a.bgl"], "alpine-airstrip-lfkc", "asobo-vcockpits-instruments", "fs-base-ui", "my-marketplace-thing");

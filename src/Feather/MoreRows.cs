@@ -77,15 +77,15 @@ public sealed class ToolPick(string id, string name, bool chosen) : Observable
 public enum PresetWish { Nothing, Delete, Shortcut }
 
 /// <summary>Everything one preset holds: mods, graphics and tools.</summary>
-public sealed class PresetSheet(Preset? preset, int on, IReadOnlyList<ToolPick> tools, bool hasSim) : Sheet
+public sealed class PresetSheet(Preset? preset, int on, bool same, IReadOnlyList<ToolPick> tools, bool hasSim) : Sheet
 {
     public bool IsNew => preset is null;
     public bool IsOld => preset is not null;
     public string Title => preset is null ? "New preset" : "Change this preset";
     public string Name { get; set => Set(ref field, value); } = preset?.Name ?? "";
-    public string ModsText => preset is null ? $"The {AppModel.Count(on, "mod", "mods")} on now" : AppModel.Count(preset.Addons.Count, "mod", "mods");
+    public string ModsText => preset is null ? on == 0 ? "No mods are on, so it starts without any." : $"The {AppModel.Count(on, "mod", "mods")} on now" : AppModel.Count(preset.Addons.Count, "mod", "mods");
     public string TakeMods => $"Use the {on} on now instead";
-    public bool CanTakeMods => preset is not null && on > 0;
+    public bool CanTakeMods => preset is not null && on > 0 && !same;
     public bool TakesMods { get; set => Set(ref field, value); }
     public int GraphicsIndex { get; set { if (value >= 0 && Set(ref field, value)) { Raise(nameof(GraphicsText)); Raise(nameof(CanTakeGraphics)); } } } = (int)(preset?.Graphics ?? PresetGraphics.Keep);
     public PresetGraphics Graphics => (PresetGraphics)GraphicsIndex;

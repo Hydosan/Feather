@@ -48,7 +48,7 @@ public sealed class Wash : FrameworkElement
 
     public void Refresh()
     {
-        var fill = Picture is BitmapSource picture && !SystemParameters.HighContrast ? new ImageBrush(Soften(picture, !App.IsLight)) { Stretch = Stretch.Fill } : null;
+        var fill = Picture is BitmapSource picture && !App.IsContrast ? new ImageBrush(Soften(picture, !App.IsLight)) { Stretch = Stretch.Fill } : null;
         if (fill is not null)
         {
             RenderOptions.SetBitmapScalingMode(fill, BitmapScalingMode.Linear);

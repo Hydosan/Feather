@@ -155,12 +155,18 @@ public sealed partial class AppModel
     private readonly SelfUpdate _self;
     public bool CanUpdateItself => _self.IsSetUp;
     public Release? NewFeather { get; private set { if (Set(ref field, value)) Raise(nameof(SelfLine)); } }
-    public string SelfLine => NewFeather is { } release ? $"Feather {release.Version} is out. You have {Version}." : $"You have {Version}, the newest version.";
+    private bool _selfChecked;
+    public string SelfLine => NewFeather is { } release ? $"Feather {release.Version} is out. You have {Version}." : _selfChecked ? $"You have {Version}, and nothing newer is out." : $"You have {Version}. Feather looks for a newer one each time it starts.";
 
     private async Task CheckSelf()
     {
         if (!_self.IsSetUp || !ChecksUpdates) return;
-        try { NewFeather = await _self.Newer(); }
+        try
+        {
+            NewFeather = await _self.Newer();
+            _selfChecked = true;
+            Raise(nameof(SelfLine));
+        }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { /* Next time. */ }
     }
 
@@ -172,7 +178,10 @@ public sealed partial class AppModel
         try
         {
             var setup = await _self.Download(release, new Progress<double>(p => job.Progress = p));
-            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(setup, $"/update /wait:{Environment.ProcessId}") { UseShellExecute = true });
+            // A copy that the setup program put here is replaced on the spot. Any other copy gets a proper install, which asks first.
+            var here = AppContext.BaseDirectory.TrimEnd('\\');
+            var how = File.Exists(Path.Combine(here, "installed.txt")) ? $"/update /wait:{Environment.ProcessId} \"/to:{here}\"" : $"/wait:{Environment.ProcessId}";
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(setup, how) { UseShellExecute = true });
             return true;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or TaskCanceledException or System.ComponentModel.Win32Exception)

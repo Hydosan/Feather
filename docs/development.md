@@ -7,6 +7,7 @@ C# and WPF on .NET 10. WebView2 is the only package, and only Get mods uses it.
 | `src/Feather.Core` | The engine: mods, installs, graphics, caches, tools, flights. No windows |
 | `src/Feather` | The app. `AppModel*.cs` holds its state, `Pages` the screens, `Theme` the look |
 | `tests/Feather.Tests` | Engine tests. They make a throwaway sim folder and never touch a real one |
+| `setup` | The setup program, built with the C# compiler that comes with Windows |
 | `art` | Draws the feather icons |
 
 ## Tests
@@ -26,7 +27,25 @@ dotnet run --project tests\Feather.Tests -- --make C:\Temp\sim 0
 dotnet run --project src\Feather -- --root C:\Temp\sim --probe C:\Temp\pictures --shots --theme Night
 ```
 
-`--make` with `0` makes a sim folder without mods. `--shots` takes the pictures in `docs/pictures`. Leave it out to run the window checks.
+`--make` with `0` makes a sim folder without mods. `--shots` takes the pictures in `docs/pictures`. Leave it out to run the window checks, or name one part to run only that:
+
+| `--part` | What it checks |
+| --- | --- |
+| `dock` | Other programs shown inside Feather |
+| `flights` | Presets, flight logging, the crash helper, backups. Needs `--pipe name`, with `Feather.Tests --link name` running |
+| `mods` | Several mods at once, undo, updates, going back a version |
+| `looks` | Every page at two window sizes. Add `--scale 1.3` for larger text or `--theme Contrast` |
+
+Parts can run side by side when each has its own `--root`, `--data` and `--probe` folder.
+
+## Setup program
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup\build.ps1
+powershell -ExecutionPolicy Bypass -File setup\check.ps1 -Folder C:\Temp\setup-check
+```
+
+`build.ps1 -Repo owner/name` decides where Feather looks for its own updates. A release there needs a tag such as `v0.4.0` and a file named `Feather-Setup.exe`. Feather only runs it when it matches the checksum GitHub publishes.
 
 ## Limits to keep
 

@@ -94,7 +94,7 @@
                                 <Button Content="Search for it" Click="LookFor" Visibility="{Binding Lacks, Converter={StaticResource Any}}"/>
                             </StackPanel>
                         </StackPanel>
-                        <Border Background="{DynamicResource Card}" CornerRadius="10" Padding="12,10" Margin="0,12,0,0" Visibility="{Binding HasUpdate, Converter={StaticResource Show}}">
+                        <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Rim}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0" Visibility="{Binding HasUpdate, Converter={StaticResource Show}}">
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="Update" Style="{StaticResource Primary}" Click="Update" VerticalAlignment="Center"/>
                                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">

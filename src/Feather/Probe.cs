@@ -570,7 +570,7 @@ internal static partial class Probe
         var frame = (FrameworkElement)window.Content;
         var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
         // The whole window area, with the content where it really sits.
-        var (width, height) = window is SplashWindow ? (window.ActualWidth, window.ActualHeight) : (frame.ActualWidth, frame.ActualHeight);
+        var (width, height) = window is SplashWindow ? (window.ActualWidth, window.ActualHeight) : (frame.ActualWidth * ((window as MainWindow)?.Zoom ?? 1), frame.ActualHeight * ((window as MainWindow)?.Zoom ?? 1));
         var at = window is SplashWindow ? frame.TranslatePoint(new Point(), window) : new Point();
         var picture = new RenderTargetBitmap((int)(width * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         var back = new DrawingVisual();

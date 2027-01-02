@@ -11,6 +11,12 @@ if (args is ["--make", var plain, var count])
     TestSim.CreatePlain(plain, int.Parse(count));
     return 0;
 }
+if (args is ["--link", var pipe])
+{
+    using var end = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+    try { await TestLink.Serve(pipe, end.Token); } catch (OperationCanceledException) { }
+    return 0;
+}
 if (args is ["--make", var folder])
 {
     TestSim.CreateForWindow(folder);

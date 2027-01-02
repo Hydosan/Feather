@@ -17,7 +17,7 @@ public sealed partial class AppModel
     /// <summary>The picture whose colours fall over the window: the mod you're looking at, else the one on the home screen.</summary>
     public ImageSource? Ambient => (Screen == Screen.Library ? Selected?.Picture : null) ?? Hero ?? (Addons.Count == 0 ? HomePicks.FirstOrDefault(p => IsPhoto(p.Picture))?.Picture : null);
     public string HeroTitle => ActivePreset?.Name ?? (Addons.Any(r => r.IsOn && !r.IsBroken) ? "Your mods" : "Flight Simulator 2024");
-    public string HeroText => ActivePreset is { } preset ? About(preset, preset.Addons.Count(id => Addons.Any(r => r.Addon.Id.Equals(id, StringComparison.OrdinalIgnoreCase))))
+    public string HeroText => _state.Hunt is { } hunt ? $"{Count(hunt.On.Count, "mod", "mods")} on while looking for the crash" : ActivePreset is { } preset ? About(preset, preset.Addons.Count(id => Addons.Any(r => r.Addon.Id.Equals(id, StringComparison.OrdinalIgnoreCase))))
         : Addons.Count(r => r.IsOn && !r.IsBroken) is > 0 and var on ? $"{Count(on, "mod", "mods")} on" : "No mods on";
 
     private void ShowHero()

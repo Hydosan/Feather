@@ -6,6 +6,8 @@
     <!-- Card and Edge let the colour behind them through. Panel is for what floats above the page. -->
     <SolidColorBrush x:Key="Card" Color="#0C0B0D10"/>
     <SolidColorBrush x:Key="Edge" Color="#1F0B0D10"/>
+    <!-- An outline around cards. Only high contrast shows it. -->
+    <SolidColorBrush x:Key="Rim" Color="#00000000"/>
     <SolidColorBrush x:Key="Hover" Color="#150B0D10"/>
     <SolidColorBrush x:Key="Ink" Color="#0B0D10"/>
     <SolidColorBrush x:Key="Muted" Color="#565E69"/>
@@ -13,6 +15,8 @@
     <SolidColorBrush x:Key="Accent" Color="#0B0D10"/>
     <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="Mark" Color="#B9C0C9"/>
+    <!-- The plain feather on a raised tile, where Mark would be too faint. -->
+    <SolidColorBrush x:Key="MarkUp" Color="#98A1AC"/>
     <SolidColorBrush x:Key="Good" Color="#157A48"/>
     <SolidColorBrush x:Key="Caution" Color="#A04F00"/>
 </ResourceDictionary>

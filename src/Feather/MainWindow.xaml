@@ -143,7 +143,7 @@
         <DataTemplate DataType="{x:Type app:MissingSheet}">
             <StackPanel Width="520">
                 <TextBlock Text="Mods to get again" Style="{StaticResource Heading}"/>
-                <TextBlock Text="These were on your other PC. Once installed, they're back in their presets by themselves." Style="{StaticResource Quiet}" Margin="0,6,0,10"/>
+                <TextBlock Text="The backup has these, but this PC doesn't. Once installed, they're back in their presets by themselves." Style="{StaticResource Quiet}" Margin="0,6,0,10"/>
                 <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" Focusable="False">
                     <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
                         <ItemsControl.ItemTemplate>

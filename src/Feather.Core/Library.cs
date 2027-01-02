@@ -631,10 +631,10 @@ public sealed partial class Library(SimInstall? install, string root, State stat
     public static Dictionary<string, string> Wardrobe(IReadOnlyCollection<Addon> addons)
     {
         var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var aircraft in addons.Where(a => a.Kind == AddonKind.Aircraft))
+        foreach (var aircraft in addons.Where(a => a.OwnKind == AddonKind.Aircraft))
             foreach (var frame in aircraft.Airframes) owners.TryAdd(frame, aircraft.Id);
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var livery in addons.Where(a => a.Kind == AddonKind.Livery && a.Paints is not null))
+        foreach (var livery in addons.Where(a => a.OwnKind == AddonKind.Livery && a.Paints is not null))
             if (owners.TryGetValue(livery.Paints!, out var owner)) found[livery.Id] = owner;
         return found;
     }

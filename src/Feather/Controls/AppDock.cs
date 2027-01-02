@@ -18,12 +18,15 @@ public sealed partial class AppDock : HwndHost
     private const int StyleIndex = -16;
     private const nint Child = 0x40000000, Framed = 0x00CF0000;
     private static readonly nint Popup = unchecked((nint)0x80000000L);
-    private const uint FrameChanged = 0x0020, NoOrder = 0x0004, NoActivate = 0x0010, Show = 0x0040;
+    private const uint FrameChanged = 0x0020, NoOrder = 0x0004, NoActivate = 0x0010, Show = 0x0040, DontWait = 0x4000;
 
     protected override HandleRef BuildWindowCore(HandleRef parent)
     {
+        // Older programs scale themselves differently, and Windows only lets them in where that's allowed.
+        var was = SetThreadDpiHostingBehavior(1);
         // Visible, clipping its children, and nothing else.
         _frame = CreateWindow(0, "static", "", 0x40000000 | 0x10000000 | 0x02000000, 0, 0, 1, 1, parent.Handle, 0, 0, 0);
+        SetThreadDpiHostingBehavior(was);
         return new HandleRef(this, _frame);
     }
 
@@ -40,6 +43,7 @@ public sealed partial class AppDock : HwndHost
     }
 
     /// <summary>The program's window is still in here. It can also close or leave by itself.</summary>
+    internal nint Guest => _guest;
     public bool HasGuest => _guest != 0 && IsWindow(_guest) && GetAncestor(_guest, 1) == _frame;
 
     /// <summary>Brings a window in. False when Windows doesn't allow it, which is the case for programs that run as administrator.</summary>
@@ -71,7 +75,7 @@ public sealed partial class AppDock : HwndHost
         if (guest == 0 || !IsWindow(guest) || GetAncestor(guest, 1) != _frame) return;
         SetParent(guest, 0);
         SetWindowLongPtr(guest, StyleIndex, _style);
-        SetWindowPos(guest, 0, (int)_was.X, (int)_was.Y, (int)_was.Width, (int)_was.Height, FrameChanged | NoOrder | Show);
+        SetWindowPos(guest, 0, (int)_was.X, (int)_was.Y, (int)_was.Width, (int)_was.Height, FrameChanged | NoOrder | Show | DontWait);
     }
 
     /// <summary>Asks the program to close, as its own close button would.</summary>
@@ -84,7 +88,7 @@ public sealed partial class AppDock : HwndHost
     {
         if (!HasGuest) return;
         GetClientRect(_frame, out var space);
-        SetWindowPos(_guest, 0, 0, 0, space.Right, space.Bottom, FrameChanged | NoOrder | NoActivate | Show);
+        SetWindowPos(_guest, 0, 0, 0, space.Right, space.Bottom, FrameChanged | NoOrder | NoActivate | Show | DontWait);
     }
 
     /// <summary>
@@ -133,6 +137,7 @@ public sealed partial class AppDock : HwndHost
     [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial nint CreateWindow(uint extended, string type, string name, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint data);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool DestroyWindow(nint window);
+    [LibraryImport("user32.dll")] private static partial int SetThreadDpiHostingBehavior(int how);
     [LibraryImport("user32.dll")] private static partial nint SetParent(nint window, nint parent);
     [LibraryImport("user32.dll")] private static partial nint GetAncestor(nint window, uint which);
     [LibraryImport("user32.dll")] private static partial nint GetWindow(nint window, uint which);

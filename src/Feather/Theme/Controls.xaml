@@ -498,7 +498,7 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="Card" Background="{DynamicResource Card}" BorderBrush="Transparent" BorderThickness="2" CornerRadius="12" Padding="15,11">
+                                <Border x:Name="Card" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Rim}" BorderThickness="2" CornerRadius="12" Padding="15,11">
                                     <ContentPresenter/>
                                 </Border>
                                 <ControlTemplate.Triggers>

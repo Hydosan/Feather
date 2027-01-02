@@ -1,0 +1,42 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Feather Setup" Width="440" SizeToContent="Height" ResizeMode="NoResize" WindowStyle="None" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource OnInk}"/>
+            <Setter Property="Background" Value="{DynamicResource Ink}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="20,10"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Box" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value="0.86"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Muted}"/><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value="0.4"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="32,40,32,28">
+        <StackPanel>
+            <Viewbox Height="64" HorizontalAlignment="Center"><Path x:Name="Logo" Fill="{DynamicResource Ink}"/></Viewbox>
+            <TextBlock x:Name="Head" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="24" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,18,0,0"/>
+            <TextBlock x:Name="Words" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20" Margin="0,4,0,0"/>
+            <CheckBox x:Name="Desk" Content="Put a shortcut on my desktop" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" VerticalContentAlignment="Center" Margin="0,18,0,0"/>
+            <Border x:Name="Track" Height="6" CornerRadius="3" Background="{DynamicResource Line}" Margin="0,26,0,6" ClipToBounds="True" Visibility="Collapsed">
+                <Border x:Name="Fill" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="{DynamicResource Ink}"/>
+            </Border>
+            <StackPanel x:Name="Row" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,24,0,0">
+                <Button x:Name="No" Content="Cancel" Background="Transparent" Foreground="{DynamicResource Muted}" IsCancel="True"/>
+                <Button x:Name="Yes" IsDefault="True" Margin="6,0,0,0"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

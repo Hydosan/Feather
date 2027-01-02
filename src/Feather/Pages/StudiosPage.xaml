@@ -38,7 +38,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Column="1" Background="{DynamicResource Card}" CornerRadius="12" DataContext="{Binding Studio}">
+            <Border Grid.Column="1" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Rim}" BorderThickness="1" CornerRadius="12" DataContext="{Binding Studio}">
                 <Grid>
                     <StackPanel x:Name="Message" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="620" Margin="24" Visibility="{Binding IsInside, Converter={StaticResource Hide}}">
                         <ItemsControl ItemsSource="{Binding Picks}" Focusable="False" HorizontalAlignment="Center" Margin="0,0,0,26" Visibility="{Binding Picks.Count, Converter={StaticResource Any}}">

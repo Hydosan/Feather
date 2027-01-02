@@ -81,9 +81,11 @@ public sealed partial class Picks(Env env, GitHub github)
                     picks.Add(repo);
             }
             catch (InvalidDataException) { /* Its download is hosted somewhere else, so leave it out. */ }
-            catch (IOException e)
+            catch (HttpRequestException e) when (e.StatusCode is not null) { /* Its download was taken down or replaced. Only this one is left out. */ }
+            catch (Exception e) when (e is IOException or HttpRequestException)
             {
-                limited = e;
+                // No more lookups for now, or no connection at all.
+                limited = e as IOException ?? new IOException("Couldn't reach GitHub. Try again once you're online.", e);
                 picks.Add(repo);
             }
             if (picks.Count == 12) break;
@@ -92,6 +94,9 @@ public sealed partial class Picks(Env env, GitHub github)
         return new([.. picks.OrderByDescending(p => p.Installs)], limited?.Message);
     }
 
+    /// <summary>Looks inside a released file. A test uses one of its own.</summary>
+    public Func<Release, CancellationToken, Task<bool>> Opens { get; init; } = GitHub.HoldsMod;
+
     /// <summary>Remembers the answer for each release, so the same file is only looked at once.</summary>
     private async Task<bool> HoldsMod(string repo, Release release, CancellationToken cancel)
     {
@@ -99,7 +104,7 @@ public sealed partial class Picks(Env env, GitHub github)
         var known = File.Exists(file) ? JsonSerializer.Deserialize<Dictionary<string, bool>>(await File.ReadAllTextAsync(file, cancel)) ?? [] : [];
         var key = $"{repo} {release.Version} {release.File}";
         if (known.TryGetValue(key, out var holds)) return holds;
-        known[key] = holds = await GitHub.HoldsMod(release, cancel);
+        known[key] = holds = await Opens(release, cancel);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         await File.WriteAllTextAsync(file, JsonSerializer.Serialize(known), cancel);
         return holds;
@@ -141,11 +146,16 @@ public sealed partial class Picks(Env env, GitHub github)
     /// What a project's own front page shows: a real picture, its title and its first words.
     /// Without a picture there, the logo of the team behind it. Parts that aren't there are null.
     /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _looking = [];
+
     public async Task<Front> Look(Pick pick, Func<string, bool> isPicture, CancellationToken cancel = default)
     {
         if (pick.Repo is null) return new(null, null, null);
         var file = Path.Combine(env.Data, "pictures", "picks", pick.Id.Replace('/', '-') + ".img");
         var readme = "";
+        // Several pages can want the same picture at the same moment.
+        var turn = _looking.GetOrAdd(file, _ => new SemaphoreSlim(1));
+        await turn.WaitAsync(cancel);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -172,6 +182,7 @@ public sealed partial class Picks(Env env, GitHub github)
             }
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException) { /* The feather stands in. */ }
+        finally { turn.Release(); }
         var (title, what) = Words(readme);
         return new(File.Exists(file) ? file : null, title, what);
     }
