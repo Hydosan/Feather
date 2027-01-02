@@ -123,6 +123,9 @@ public sealed partial class AppModel
             Mods = [.. Addons.Where(r => !r.IsBroken).Select(r => new BundleMod(r.Addon.Id, r.Title, r.Addon.Version, r.Page, r.IsOn))],
         };
         await Locked(() => bundle.Save(file, PictureFolder));
+        _state.BackedUp = DateTime.UtcNow;
+        _state.Save(_env);
+        Raise(nameof(BackupLine));
         Say($"Saved everything in {Path.GetFileName(file)}. The mods themselves aren't in it, only which ones you have and where they're from.");
     });
 

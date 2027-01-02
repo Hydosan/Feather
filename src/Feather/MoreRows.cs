@@ -185,6 +185,18 @@ public sealed class StudioRow(Studio studio, AppModel model) : Observable
     public IReadOnlyList<AddonRow> Mods { get; set { if (value.SequenceEqual(field)) return; field = value; Raise(""); } } = [];
     /// <summary>Mods from this studio that Feather installs by itself.</summary>
     public IReadOnlyList<PickRow> Picks { get; set => Set(ref field, value); } = [];
+    /// <summary>The app itself: whether it's here, and which version.</summary>
+    public string AppLine => Program is null ? "Not on this PC" : string.Join(", ", new[] { IsOpen ? "Open now" : "On this PC", VersionOf(Program) }.OfType<string>());
+    public string ModsLine => Mods.Count == 0 ? "None in your library" : $"{AppModel.Count(Mods.Count, "mod", "mods")}, {Files.Size(Mods.Sum(m => m.Addon.Size))}, {Mods.Count(m => m.IsOn)} on";
+    public string SiteLine => new Uri(studio.Page).Host.Replace("www.", "");
+    public string NoMods => Picks.Count > 0 ? $"Install one of these and it shows up here." : $"Mods from {Name} show up here as soon as they're in the sim or your library.";
+
+    private static string? VersionOf(string program)
+    {
+        try { return System.Diagnostics.FileVersionInfo.GetVersionInfo(program).ProductVersion?.Split('+')[0].Trim() is { Length: > 0 and < 20 } version ? $"version {version}" : null; }
+        catch (System.IO.IOException) { return null; }
+    }
+
     public string OpenLabel => IsOpen ? "Show it here" : $"Open {AppName}";
     public string Status => IsFound ? IsOpen && !IsInside ? $"{AppName} is open in its own window." : $"{AppName} is on this PC." : $"{AppName} isn't on this PC.";
     public string Missing => $"Get it from {Name}, or choose the program if you already have it. You sign in to it yourself, and your licences stay with {Name}.";

@@ -17,7 +17,7 @@ public partial class NoSim : UserControl
 /// <summary>Home: what you're about to fly with, what needs doing first, and the flight itself.</summary>
 public partial class FlyPage : UserControl
 {
-    private static readonly ResourceDictionary White = new() { Source = new Uri("/Feather;component/Theme/Night.xaml", UriKind.Relative) };
+    internal static readonly ResourceDictionary White = new() { Source = new Uri("/Feather;component/Theme/Night.xaml", UriKind.Relative) };
     private readonly AppModel _model = App.Model;
 
     public FlyPage()
@@ -25,20 +25,33 @@ public partial class FlyPage : UserControl
         InitializeComponent();
         SizeChanged += (_, _) => Banner.Height = Math.Clamp(ActualHeight * 0.42, 210, 440);
         _model.PropertyChanged += (_, e) => { if (e.PropertyName is "" or nameof(AppModel.Hero)) Dress(); };
+        _model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is "" or nameof(AppModel.HeroTitle) && HeroName.Text is var old && old != _named)
+            {
+                // The words change with the picture, not before it.
+                _named = old;
+                HeroName.To(OpacityProperty, 1, 420, 0.15);
+            }
+        };
         App.LookChanged += Dress;
         Dress();
     }
+
+    private string _named = "";
+    internal double BannerHeight => Banner.ActualHeight > 0 ? Banner.ActualHeight : 320;
 
     /// <summary>On a picture the words are white in both looks. Without one they follow the page.</summary>
     private void Dress()
     {
         var onPicture = _model.Hero is not null && !App.IsContrast;
         Art.Visibility = App.IsContrast ? Visibility.Hidden : Visibility.Visible;
-        Shade.Visibility = onPicture ? Visibility.Visible : Visibility.Hidden;
+        Shade.Visibility = Credit.Visibility = onPicture ? Visibility.Visible : Visibility.Hidden;
+        Backdrop.Visibility = onPicture ? Visibility.Visible : Visibility.Hidden;
+        BackdropCredit.Visibility = onPicture && _model.HeroCredit is not null ? Visibility.Visible : Visibility.Hidden;
         if (onPicture == Words.Resources.MergedDictionaries.Contains(White)) return;
         if (onPicture) Words.Resources.MergedDictionaries.Add(White);
         else Words.Resources.MergedDictionaries.Clear();
-        Art.To(OpacityProperty, 1, 400, 0);
     }
 
     private static T? Of<T>(object sender) where T : class => ((FrameworkElement)sender).DataContext as T;
@@ -162,6 +175,7 @@ public partial class LibraryPage : UserControl
     private void ShowDetail()
     {
         var (row, several) = (_model.Selected, _model.IsChoosing);
+        var tile = row is not null && row != _shown && !several ? PlaceOf(row) : null;
         Detail.Visibility = several ? Visibility.Collapsed : Visibility.Visible;
         Several.Visibility = several ? Visibility.Visible : Visibility.Collapsed;
         var open = several || row is not null;
@@ -177,7 +191,67 @@ public partial class LibraryPage : UserControl
         Detail.ScrollToTop();
         Detail.To(OpacityProperty, 1, 200, 0);
         // The grid just got narrower, so keep the chosen picture in sight.
-        Dispatcher.BeginInvoke(() => Items.ScrollIntoView(row), System.Windows.Threading.DispatcherPriority.Loaded);
+        Dispatcher.BeginInvoke(() =>
+        {
+            Items.ScrollIntoView(row);
+            if (tile is { } from && _shown == row) _ = Grow(from, row);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Where a mod's picture is in the grid, while it's in sight.</summary>
+    private Rect? PlaceOf(AddonRow row)
+    {
+        if (!Motion.Enabled || !IsVisible || row.Picture is null || Items.ItemContainerGenerator.ContainerFromItem(row) is not ListBoxItem item || Find<AddonArt>(item) is not { ActualWidth: > 0 } art) return null;
+        var at = new Rect(art.TranslatePoint(new Point(), Root), art.RenderSize);
+        return at.Bottom > 0 && at.Top < Root.ActualHeight ? at : null;
+
+        static T? Find<T>(DependencyObject under) where T : class
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(under); i++)
+            {
+                var child = VisualTreeHelper.GetChild(under, i);
+                if ((child as T ?? Find<T>(child)) is { } found) return found;
+            }
+            return null;
+        }
+    }
+
+    private int _flight;
+    /// <summary>How many pictures have grown into the details, for the window check.</summary>
+    internal int Grown { get; private set; }
+
+    /// <summary>Lets the picture travel from its tile to its place in the details, so it's clear which mod this is.</summary>
+    private async Task Grow(Rect from, AddonRow row)
+    {
+        if (DetailArt.ActualWidth < 1) return;
+        var flight = ++_flight;
+        var at = DetailArt.TranslatePoint(new Point(), Root);
+        var to = new Rect(at.X - DetailSlide.X, at.Y, DetailArt.ActualWidth, DetailArt.ActualHeight);
+        var (scale, move) = (new ScaleTransform(), new TranslateTransform());
+        Flyer.RenderTransform = new TransformGroup { Children = { scale, move } };
+        (Flyer.Width, Flyer.Height, Flyer.Picture, Flyer.Visibility) = (to.Width, to.Height, row.Picture, Visibility.Visible);
+        DetailArt.Opacity = 0;
+        scale.To(ScaleTransform.ScaleXProperty, 1, 320, from.Width / to.Width);
+        scale.To(ScaleTransform.ScaleYProperty, 1, 320, from.Height / to.Height);
+        move.To(TranslateTransform.XProperty, to.X, 320, from.X);
+        await move.ToAsync(TranslateTransform.YProperty, to.Y, 320, from.Y);
+        if (flight != _flight) return; // Another one set off in the meantime.
+        Grown++;
+        DetailArt.Opacity = 1;
+        (Flyer.Visibility, Flyer.Picture) = (Visibility.Collapsed, null);
+    }
+
+    /// <summary>Everything that isn't needed every day.</summary>
+    private void More(object sender, RoutedEventArgs e) => With(r => Menu(sender, MoreFor(r)));
+
+    internal IEnumerable<(string Text, Action Run)> MoreFor(AddonRow row)
+    {
+        yield return ("Open its folder", () => _model.Reveal(row.Addon.Path));
+        if (row.Page is { } page) yield return ("Open its page", () => _model.OpenPage(page));
+        yield return ("Check its files", () => _ = _model.Check(row));
+        if (row.Previous is { } previous) yield return ($"Go back to {previous}", () => _ = _model.RollBack(row));
+        if (row.HasOwnPicture) yield return ("Use its own picture again", () => _ = _model.SetPicture(row, null));
+        yield return ("Remove", () => _ = _model.Remove(row));
     }
 
     private async void InstallFile(object sender, RoutedEventArgs e)
@@ -201,26 +275,49 @@ public partial class LibraryPage : UserControl
         if (_model.Selected is { } row) act(row);
     }
 
-    private void ResetPicture(object sender, RoutedEventArgs e) => With(r => _ = _model.SetPicture(r, null));
     private void CheckUpdates(object sender, RoutedEventArgs e) => _ = _model.CheckUpdates(tell: true);
     private void UpdateAll(object sender, RoutedEventArgs e) => _ = _model.UpdateAll();
     private void Favourite(object sender, RoutedEventArgs e) => With(r => r.IsFavourite = !r.IsFavourite);
     private void Update(object sender, RoutedEventArgs e) => With(r => _ = _model.UpdateMod(r));
-    private void RollBack(object sender, RoutedEventArgs e) => With(r => _ = _model.RollBack(r));
     private void Configure(object sender, RoutedEventArgs e) => With(r => _ = _model.Configure(r));
-    private void OpenPage(object sender, RoutedEventArgs e) => With(r => { if (r.Page is { } page) _model.OpenPage(page); });
     private void OpenLivery(object sender, RoutedEventArgs e) { if (((FrameworkElement)sender).DataContext is AddonRow livery) _model.Selected = livery; }
     private void LookFor(object sender, RoutedEventArgs e) => With(r => { if (r.Lacks is { } package) _model.LookFor(package); });
     private void Fix(object sender, RoutedEventArgs e) => _ = _model.FixAddons();
-    private void Check(object sender, RoutedEventArgs e) => With(r => _ = _model.Check(r));
-    private void Reveal(object sender, RoutedEventArgs e) => With(r => _model.Reveal(r.Addon.Path));
-    private void Remove(object sender, RoutedEventArgs e) => With(r => _ = _model.Remove(r));
 }
 
 /// <summary>One recommended mod or tool.</summary>
 public partial class PickCard : UserControl
 {
     public PickCard() => InitializeComponent();
+    private void Install(object sender, RoutedEventArgs e) { if (DataContext is PickRow row) _ = App.Model.InstallPick(row); }
+    private void Open(object sender, RoutedEventArgs e) { if (DataContext is PickRow row) App.Model.OpenPage(row.Pick.Page); }
+}
+
+/// <summary>A recommended mod shown large.</summary>
+public partial class LeadCard : UserControl
+{
+    public LeadCard()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => { App.LookChanged += Dress; Dress(); };
+        Unloaded += (_, _) => App.LookChanged -= Dress;
+        MouseEnter += (_, _) => Grow(1.03);
+        MouseLeave += (_, _) => Grow(1);
+    }
+
+    private void Grow(double to)
+    {
+        Zoom.To(ScaleTransform.ScaleXProperty, to, 420);
+        Zoom.To(ScaleTransform.ScaleYProperty, to, 420);
+    }
+
+    private void Dress()
+    {
+        Art.Visibility = Shade.Visibility = App.IsContrast ? Visibility.Hidden : Visibility.Visible;
+        Words.Resources.MergedDictionaries.Clear();
+        if (!App.IsContrast) Words.Resources.MergedDictionaries.Add(FlyPage.White);
+    }
+
     private void Install(object sender, RoutedEventArgs e) { if (DataContext is PickRow row) _ = App.Model.InstallPick(row); }
     private void Open(object sender, RoutedEventArgs e) { if (DataContext is PickRow row) App.Model.OpenPage(row.Pick.Page); }
 }

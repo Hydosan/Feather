@@ -3,13 +3,28 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <ui:SegmentBar ItemsSource="{Binding StudioRows}" SelectedItem="{Binding Studio}" DisplayMemberPath="Name" HorizontalAlignment="Left" Margin="0,0,0,14" AutomationProperties.Name="Studio"/>
         <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="264"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="292"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,10,0">
                 <StackPanel DataContext="{Binding Studio}" Margin="0,0,14,0">
-                    <TextBlock Text="{Binding Name}" Style="{StaticResource Heading}"/>
-                    <TextBlock Text="{Binding What}" Style="{StaticResource Quiet}"/>
-                    <TextBlock Text="{Binding Note}" Style="{StaticResource Body}" Margin="0,8,0,0" Visibility="{Binding Note, Converter={StaticResource Any}}"/>
-                    <StackPanel Visibility="{Binding IsFound, Converter={StaticResource Show}}" Margin="0,14,0,0">
+                    <Border Style="{StaticResource Box}" Padding="16,14">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource Heading}"/>
+                            <TextBlock Text="{Binding What}" Style="{StaticResource Quiet}"/>
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                <TextBlock Text="App" Style="{StaticResource Quiet}" FontSize="13"/><TextBlock Grid.Column="1" Text="{Binding AppLine}" FontSize="13" LineHeight="20" TextWrapping="Wrap"/>
+                                <TextBlock Grid.Row="1" Text="Mods" Style="{StaticResource Quiet}" FontSize="13"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ModsLine}" FontSize="13" LineHeight="20" TextWrapping="Wrap"/>
+                                <TextBlock Grid.Row="2" Text="Site" Style="{StaticResource Quiet}" FontSize="13"/><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SiteLine}" FontSize="13" LineHeight="20" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                            <UniformGrid Rows="1" Margin="-3,12,-3,0">
+                                <Button Content="Website" FontSize="13" Padding="8,7" Click="OpenSite" HorizontalContentAlignment="Center" Margin="3,0"/>
+                                <Button Content="Choose app" FontSize="13" Padding="8,7" Click="Choose" HorizontalContentAlignment="Center" Margin="3,0" ToolTip="Pick its program yourself, if Feather didn't find it"/>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="{Binding Note}" Style="{StaticResource Body}" Margin="2,12,0,0" Visibility="{Binding Note, Converter={StaticResource Any}}"/>
+                    <StackPanel Visibility="{Binding IsFound, Converter={StaticResource Show}}" Margin="2,16,0,0">
                         <CheckBox Style="{StaticResource Switch}" Content="Open with the sim" IsChecked="{Binding Starts}"/>
                         <CheckBox Style="{StaticResource Switch}" Content="Close with the sim" IsChecked="{Binding Closes}" Margin="0,9,0,0"/>
                         <StackPanel Visibility="{Binding IsInside, Converter={StaticResource Show}}" Margin="0,14,0,0">
@@ -17,13 +32,14 @@
                             <Button Content="Close it" Click="CloseApp" HorizontalContentAlignment="Center" Margin="0,8,0,0"/>
                         </StackPanel>
                     </StackPanel>
-                    <StackPanel Visibility="{Binding Mods.Count, Converter={StaticResource Any}}" Margin="0,20,0,0">
+                    <StackPanel Margin="2,20,0,0">
                         <TextBlock Text="In your library" Style="{StaticResource Strong}"/>
+                        <TextBlock Text="{Binding NoMods}" Style="{StaticResource Quiet}" FontSize="13" Margin="0,2,0,0" Visibility="{Binding Mods.Count, Converter={StaticResource Any}, ConverterParameter=none}"/>
                         <ItemsControl ItemsSource="{Binding Mods}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel Margin="0,9,0,0">
-                                        <ui:AddonArt Picture="{Binding Picture}" Radius="6" Width="52" Height="30" Margin="0,0,10,0"/>
+                                        <ui:AddonArt Picture="{Binding Picture}" Radius="7" Width="68" Height="40" Margin="0,0,10,0"/>
                                         <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanSwitch}" VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.Name="{Binding Title}" Visibility="{Binding IsBought, Converter={StaticResource Hide}}"/>
                                         <Button Content="{Binding Title}" Style="{StaticResource Small}" Foreground="{DynamicResource Ink}" Padding="0,5" HorizontalContentAlignment="Left" Click="OpenMod" ToolTip="{Binding Title}"/>
                                     </DockPanel>
@@ -31,10 +47,6 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
-                    <WrapPanel Margin="-9,16,0,0">
-                        <Button Content="Website" Style="{StaticResource Small}" Click="OpenSite"/>
-                        <Button Content="Choose the program" Style="{StaticResource Small}" Click="Choose"/>
-                    </WrapPanel>
                 </StackPanel>
             </ScrollViewer>
 

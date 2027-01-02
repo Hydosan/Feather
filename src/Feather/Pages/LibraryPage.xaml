@@ -1,5 +1,5 @@
 <UserControl x:Class="Feather.Pages.LibraryPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Feather.Controls" xmlns:pages="clr-namespace:Feather.Pages" xmlns:app="clr-namespace:Feather">
-    <Grid>
+    <Grid x:Name="Root">
         <pages:NoSim Visibility="{Binding ShowsLibrary, Converter={StaticResource Hide}}"/>
         <Grid Margin="28,10,12,0" Visibility="{Binding ShowsLibrary, Converter={StaticResource Show}}">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
@@ -76,7 +76,7 @@
                 <ScrollViewer x:Name="Detail" VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel DataContext="{Binding Selected}" Margin="0,0,20,28">
                         <Grid Height="186">
-                            <ui:AddonArt Picture="{Binding Picture}" Radius="14"/>
+                            <ui:AddonArt x:Name="DetailArt" Picture="{Binding Picture}" Radius="14"/>
                             <Button Content="Change picture" FontSize="13" Padding="11,5" Background="#B3000000" Foreground="White" BorderThickness="0" Click="ChangePicture" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12"/>
                         </Grid>
                         <DockPanel Margin="0,14,0,0">
@@ -129,21 +129,18 @@
                             </ItemsControl>
                         </StackPanel>
                         <StackPanel Visibility="{Binding IsBought, Converter={StaticResource Hide}}">
-                            <Button Content="Mod settings" Click="Configure" HorizontalContentAlignment="Center" Margin="0,14,0,0"/>
-                            <UniformGrid Columns="2" Margin="-4,4,-4,0">
-                                <Button Content="Check files" Click="Check" HorizontalContentAlignment="Center" Margin="4"/>
-                                <Button Content="Open folder" Click="Reveal" HorizontalContentAlignment="Center" Margin="4"/>
-                                <Button Content="Open its page" Click="OpenPage" HorizontalContentAlignment="Center" Margin="4" Visibility="{Binding Page, Converter={StaticResource Any}}"/>
-                                <Button x:Name="BackButton" Content="{Binding Previous}" ContentStringFormat="Back to {0}" Click="RollBack" HorizontalContentAlignment="Center" Margin="4" ToolTip="Puts back the version before the last update" Visibility="{Binding Previous, Converter={StaticResource Any}}"/>
-                                <Button Content="Remove" Click="Remove" HorizontalContentAlignment="Center" Margin="4"/>
-                                <Button Content="Reset picture" Click="ResetPicture" HorizontalContentAlignment="Center" Margin="4" Visibility="{Binding HasOwnPicture, Converter={StaticResource Show}}"/>
-                            </UniformGrid>
+                            <DockPanel Margin="0,16,0,0">
+                                <Button x:Name="MoreButton" DockPanel.Dock="Right" Content="More" Click="More" Margin="8,0,0,0" ToolTip="Check its files, open its folder or page, or remove it"/>
+                                <Button Content="Mod settings" Click="Configure" HorizontalContentAlignment="Center"/>
+                            </DockPanel>
                         </StackPanel>
                         <TextBlock Text="{Binding CheckResult}" Style="{StaticResource Body}" Margin="0,12,0,0" Visibility="{Binding CheckResult, Converter={StaticResource Any}}"/>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
         </Grid>
+        <!-- The chosen picture on its way from its tile to the details -->
+        <ui:AddonArt x:Name="Flyer" Radius="14" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed"/>
         <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Width="400" Visibility="{Binding NoMatches, Converter={StaticResource Show}}">
             <Viewbox Height="64"><Path Data="{StaticResource Feather}" Fill="{DynamicResource Mark}"/></Viewbox>
             <TextBlock Text="{Binding EmptyText}" Style="{StaticResource Quiet}" FontSize="14" LineHeight="21" TextAlignment="Center" Margin="0,12,0,0"/>

@@ -269,6 +269,40 @@ internal static class More
             Check.True(At("0.3.0").Newer().Result is null, "no releases yet");
         }),
 
+        ("picks: a mod's own picture is read from a released zip without fetching the rest", f =>
+        {
+            var picture = new byte[90_000];
+            new Random(4).NextBytes(picture);
+            byte[] Zip(CompressionLevel how, string name)
+            {
+                var all = new MemoryStream();
+                using (var zip = new ZipArchive(all, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    void Put(string file, byte[] bytes) { using var to = zip.CreateEntry(file, how).Open(); to.Write(bytes); }
+                    Put("one/manifest.json", "{}"u8.ToArray());
+                    Put("one/layout.json", "{}"u8.ToArray());
+                    Put("one/SimObjects/big.bin", new byte[3_000_000].Select((_, n) => (byte)(n * 31 >> 3)).ToArray());
+                    Put(name, picture);
+                }
+                return all.ToArray();
+            }
+            using var web = new Ranged();
+            {
+                byte[]? Peek(byte[] file, string as_ = "one.zip")
+                {
+                    (web.All, web.Sent) = (file, 0);
+                    return GitHub.Peek(new Release("1.0", DateTime.UtcNow, as_, web.Address + "one.zip", file.Length, ""), n => n.EndsWith("Thumbnail.jpg")).Result;
+                }
+                foreach (var how in new[] { CompressionLevel.Optimal, CompressionLevel.NoCompression })
+                {
+                    Check.True(Peek(Zip(how, "one/ContentInfo/one/Thumbnail.jpg")) is { } found && found.SequenceEqual(picture), $"the same picture, {how}");
+                    Check.True(web.Sent < 400_000, $"only a part was fetched, {web.Sent}");
+                }
+                Check.True(Peek(Zip(CompressionLevel.Fastest, "one/readme.txt")) is null, "no picture inside");
+                Check.True(Peek(new byte[5000]) is null, "not a zip at all");
+                Check.True(Peek(Zip(CompressionLevel.Fastest, "one/Thumbnail.jpg"), "one.7z") is null, "only zips can be read in parts");
+            }
+        }),
         ("picks: one project whose download is gone doesn't empty the list", f =>
         {
             var folder = Path.Combine(f.Env.Data, "releases");
@@ -518,4 +552,40 @@ internal static class More
             Check.True(Studios.In(Studios.Catalog[0], @"C:\") is null, "never searches a whole drive");
         }),
     ];
+
+    /// <summary>A small server on this PC that sends parts of a file, and counts how much.</summary>
+    private sealed class Ranged : IDisposable
+    {
+        private readonly System.Net.HttpListener _server = new();
+        public string Address { get; }
+        public byte[] All { get; set; } = [];
+        public long Sent { get; set; }
+
+        public Ranged()
+        {
+            var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            free.Start();
+            Address = $"http://localhost:{((System.Net.IPEndPoint)free.LocalEndpoint).Port}/";
+            free.Stop();
+            _server.Prefixes.Add(Address);
+            _server.Start();
+            _ = Answer();
+        }
+
+        private async Task Answer()
+        {
+            while (_server.IsListening)
+            {
+                var c = await _server.GetContextAsync();
+                var range = System.Text.RegularExpressions.Regex.Match(c.Request.Headers["Range"]!, @"^bytes=(\d+)-(\d+)$");
+                var part = All[int.Parse(range.Groups[1].Value)..Math.Min(All.Length, int.Parse(range.Groups[2].Value) + 1)];
+                Sent += part.Length;
+                (c.Response.StatusCode, c.Response.ContentLength64) = (206, part.Length);
+                await c.Response.OutputStream.WriteAsync(part);
+                c.Response.Close();
+            }
+        }
+
+        public void Dispose() => _server.Close();
+    }
 }

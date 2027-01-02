@@ -10,7 +10,7 @@
             </StackPanel>
             <DockPanel Grid.Row="2" Margin="13,0,9,11">
                 <Button DockPanel.Dock="Right" Content="Open page" Style="{StaticResource Small}" Click="Open" VerticalAlignment="Center"/>
-                <Button DockPanel.Dock="Left" Content="Install" Style="{StaticResource Primary}" Padding="14,6" Click="Install" VerticalAlignment="Center" Visibility="{Binding CanInstall, Converter={StaticResource Show}}"/>
+                <ui:FillButton DockPanel.Dock="Left" Content="Install" BusyLabel="{Binding BusyLabel}" IsBusy="{Binding IsBusy}" Progress="{Binding Progress}" IsDone="{Binding IsDone}" Padding="14,6" MinWidth="84" Click="Install" VerticalAlignment="Center" Visibility="{Binding HasButton, Converter={StaticResource Show}}"/>
                 <TextBlock Text="{Binding State}" FontSize="13" Foreground="{DynamicResource Good}" VerticalAlignment="Center" Visibility="{Binding State, Converter={StaticResource Any}}"/>
                 <Grid/>
             </DockPanel>

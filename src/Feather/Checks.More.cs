@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using Feather.Controls;
@@ -267,6 +268,179 @@ internal static partial class Probe
         {
             GitHub.Http = real;
         }
+    }
+
+    /// <summary>Settings: every section opens, fits and does what it says.</summary>
+    private static async Task TrySettings(Kit kit)
+    {
+        var (model, window) = (kit.Model, kit.Window);
+        window.OpenSettingsForCheck();
+        await kit.Asked<SettingsSheet>();
+        var page = Descendants<Pages.SettingsPage>(window.SheetCard).Single();
+        kit.Check($"the PC is described ({string.Join(", ", model.Facts.Select(f => f.Value))})", model.Facts.Count == 4 && model.Facts.All(f => f.Value.Length > 1));
+        for (var i = 0; i < page.Count; i++)
+        {
+            page.Choose(i);
+            await kit.Shot($"settings-{i + 1}", 450);
+            var words = Descendants<TextBlock>(page).Where(t => t.IsVisible && t.ActualWidth > 0).ToList();
+            var wide = words.Where(t => t.TranslatePoint(new Point(t.ActualWidth, 0), window.SheetCard).X > window.SheetCard.ActualWidth + 1 || t.TranslatePoint(new Point(), window.SheetCard).X < -1).Select(t => t.Text).ToList();
+            kit.Check($"section {i + 1} keeps its words inside{(wide.Count > 0 ? ": " + string.Join(", ", wide.Take(4)) : "")}", words.Count > 4 && wide.Count == 0);
+        }
+        page.Choose(1);
+        await Until(() => model.Space.Count > 0, 40);
+        kit.Check($"the space adds up ({model.SpaceTitle}; {model.SpaceText})", Math.Abs(model.Space.Sum(s => s.Share) - 1) < 0.001 && model.SpaceText.Contains("free"));
+
+        var size = window.SheetCard.ActualHeight;
+        page.Choose(4);
+        await Task.Delay(300);
+        kit.Check("the sheet keeps its size between sections", Math.Abs(window.SheetCard.ActualHeight - size) < 1);
+
+        model.BlockAdsOn("flightsim.to", block: false);
+        page.Choose(2);
+        await Task.Delay(300);
+        var site = Descendants<Button>(page).FirstOrDefault(b => b.IsVisible && b.DataContext as string == "flightsim.to");
+        kit.Check("a site with ads allowed is listed", site is not null);
+        site?.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        kit.Check("and can be taken off again", await Until(() => model.AdsAllowedOn.Count == 0 && model.BlocksAdsOn("flightsim.to"), 20));
+
+        model.SavedSimBrief = "  ";
+        kit.Check("an empty SimBrief name is no name", model.SavedSimBrief == "" && model.SimBriefName == "");
+        var file = Path.Combine(kit.Root, "check.feather");
+        await model.SaveBackup(file);
+        kit.Check($"a backup says when it was saved ({model.BackupLine})", File.Exists(file) && model.BackupLine.StartsWith("Last saved today"));
+        page.Choose(0);
+        if (model.Sheet is SettingsSheet open) open.Result.TrySetResult(true);
+        await Until(() => model.Sheet is null, 30);
+    }
+
+    /// <summary>The parts that move: each has to end where it belongs, and show what really happened.</summary>
+    private static async Task TryMotion(Kit kit)
+    {
+        var (model, window) = (kit.Model, kit.Window);
+        double TopOf(FrameworkElement e) => e.TranslatePoint(new Point(), window).Y;
+
+        // --- Home ---
+        var art = Descendants<Scene>(window.Fly).First(s => s.IsVisible);
+        var count = Descendants<Rolling>(window.Fly).First(r => r.IsVisible);
+        var (from, to) = (model.Presets.First(p => p.Addons.Count > 0), model.Presets.Last(p => p.Addons.Count > 0));
+        await model.Apply(from);
+        await Task.Delay(1200);
+        var before = count.Text;
+        var seen = new HashSet<string>();
+        var fading = false;
+        var switching = model.Apply(to);
+        for (var i = 0; i < 90; i++)
+        {
+            await Task.Delay(16);
+            seen.Add(count.Text);
+            fading |= art.Layers > 1;
+        }
+        await switching;
+        kit.Check($"the count rolls from \u201C{before}\u201D to \u201C{count.Text}\u201D ({seen.Count} steps)", before == count.Text || seen.Count > 2 && count.Text == model.HeroText);
+        kit.Check("one picture is left after the fade", await Until(() => art.Layers == 1, 40));
+        kit.Check("and the picture fades to the one of the preset", fading);
+        switching = model.Apply(from);
+        await Until(() => art.Layers > 1, 60);
+        await kit.Shot("motion-home-fading", 240);
+        await switching;
+
+        // --- Library ---
+        model.Screen = Screen.Library;
+        await Task.Delay(700);
+        var grid = Descendants<TileGrid>(window.Library).Single();
+        List<(string Id, double X, double Y)> Places() => [.. Descendants<ListBoxItem>(grid).Select(t => (((AddonRow)t.DataContext).Addon.Id, t.TranslatePoint(new Point(), grid).X, t.TranslatePoint(new Point(), grid).Y))];
+        var still = Places();
+        var slid = grid.Slid;
+        model.SortIndex = 2;
+        await Task.Delay(90);
+        var midway = Places();
+        WindowShot(window, Path.Combine(kit.Folder, "motion-sliding.png"));
+        await Task.Delay(600);
+        var settled = Places();
+        kit.Check($"tiles slide when the order changes ({grid.Slid - slid} moved)", grid.Slid - slid >= 3 && midway.Any(m => settled.Any(s => s.Id == m.Id && Math.Abs(s.X - m.X) + Math.Abs(s.Y - m.Y) > 4)));
+        var expected = model.AddonView.Cast<AddonRow>().Select(r => r.Addon.Id).Take(settled.Count).ToList();
+        kit.Check("and end in the new order", settled.OrderBy(p => Math.Round(p.Y)).ThenBy(p => p.X).Select(p => p.Id).SequenceEqual(expected));
+        model.SortIndex = 0;
+        await Task.Delay(600);
+        kit.Check("and go back where they were", Places().OrderBy(p => p.Id).SequenceEqual(still.OrderBy(p => p.Id)));
+        slid = grid.Slid;
+        var held = model.Addons.First(a => a.CanSwitch);
+        held.IsOn = !held.IsOn;
+        await Task.Delay(900);
+        kit.Check("turning a mod on or off moves nothing", grid.Slid == slid && Descendants<ListBoxItem>(grid).All(t => t.Opacity > 0.99));
+        held.IsOn = !held.IsOn;
+        await Task.Delay(700);
+
+        var chosen = model.Addons.First(a => a.Picture is not null && Descendants<ListBoxItem>(grid).Any(t => t.DataContext == a));
+        model.Selected = chosen;
+        await Task.Delay(140);
+        kit.Check("the picture sets off from its tile", window.Library.Flyer.IsVisible && window.Library.DetailArt.Opacity == 0);
+        WindowShot(window, Path.Combine(kit.Folder, "motion-growing.png"));
+        kit.Check("and becomes the one in the details", await Until(() => window.Library is { Grown: 1, Flyer.IsVisible: false, DetailArt.Opacity: 1 }, 30));
+        foreach (var next in model.Addons.Where(a => a.Picture is not null).Take(4)) { model.Selected = next; await Task.Delay(60); }
+        kit.Check("choosing several quickly leaves none behind", await Until(() => !window.Library.Flyer.IsVisible && window.Library.DetailArt.Opacity == 1, 30));
+        await kit.Shot("motion-details", 400);
+        var more = window.Library.MoreFor(chosen).Select(m => m.Text).ToList();
+        kit.Check($"the rest is one click away ({string.Join(", ", more)})", more.Contains("Check its files") && more[^1] == "Remove");
+        kit.Check("with two buttons instead of six", Descendants<Button>(window.Library.Detail).Count(b => b.IsVisible && b.Content is "Mod settings" or "More" or "Check files" or "Open folder" or "Remove") == 2);
+        model.Selected = null;
+
+        // --- Studios ---
+        model.Screen = Screen.Studios;
+        foreach (var id in new[] { "flybywire", "pmdg" })
+        {
+            model.Studio = model.StudioRows.First(s => s.Id == id);
+            await kit.Shot("motion-studio-" + id, 900);
+        }
+
+        // --- Get mods ---
+        model.Screen = Screen.Browse;
+        await Until(() => model.Others.Count > 0 && !model.LoadingPicks, 150);
+        await Until(() => model.Essentials.All(r => r.Picture is not null), 80);
+        await kit.Shot("motion-mods", 900);
+        kit.Note($"      large: {string.Join(", ", model.Leads.Select(l => l.Name))}. Pictures: {model.Essentials.Count(r => r.Picture is not null)} of {model.Essentials.Count}, wide {model.Essentials.Count(r => r.Picture is { } p && p.Width > p.Height * 1.25)}");
+        kit.Check("nothing is listed twice", model.Leads.Concat(model.Others).Count() == model.Essentials.Count && !model.Leads.Intersect(model.Others).Any());
+        foreach (var list in new[] { window.Browse.LeadList, window.Browse.OtherList }.Where(l => l.IsVisible))
+        {
+            var cards = Descendants<ContentPresenter>(list).Where(c => c.DataContext is PickRow && VisualTreeHelper.GetParent(c) is Tiles).ToList();
+            var rows = cards.GroupBy(c => Math.Round(TopOf(c))).ToList();
+            kit.Check($"every row reaches the edge ({string.Join(" and ", rows.Select(r => r.Count()))})", rows.Count > 0 && rows.All(r => Math.Abs(r.Max(c => c.TranslatePoint(new Point(c.ActualWidth, 0), list).X) - list.ActualWidth) < 2));
+        }
+        Descendants<ScrollViewer>(window.Browse).First(s => s.IsVisible).ScrollToVerticalOffset(520);
+        await kit.Shot("motion-mods-2", 700);
+
+        // The button, with a download that's only as real as it needs to be.
+        var row = model.Others.Concat(model.Leads).First(r => r.HasButton);
+        var button = Descendants<FillButton>(window.Browse).First(b => b.DataContext == row);
+        (row.Progress, row.IsBusy) = (-1, true);
+        await Task.Delay(100);
+        row.Progress = 0.5;
+        await Task.Delay(400);
+        kit.Check($"the install button is half full at half way ({button.Filled:0.00})", Math.Abs(button.Filled - 0.5) < 0.02 && button.BusyLabel == "Downloading");
+        button.BringIntoView();
+        await kit.Shot("motion-button", 300);
+        (row.Progress, row.IsDone, row.IsBusy) = (-1, true, false);
+        await Task.Delay(500);
+        kit.Check("and ends as a full one with a tick", Math.Abs(button.Filled - 1) < 0.01 && button.IsDone);
+        await kit.Shot("motion-button-done", 100);
+        row.IsDone = false;
+
+        // --- Starting the sim ---
+        model.Screen = Screen.Fly;
+        await Task.Delay(500);
+        var flown = model.Launches;
+        await model.Fly(from);
+        kit.Check("pressing Fly fills the window", await Until(() => window.Takeoff.IsVisible && model.Leaving is not null, 20));
+        WindowShot(window, Path.Combine(kit.Folder, "motion-start-1.png"));
+        await Task.Delay(800);
+        WindowShot(window, Path.Combine(kit.Folder, "motion-start-2.png"));
+        kit.Check($"with what's really on ({string.Join(", ", model.Leaving?.With ?? [])})", model.Launches == flown + 1 && (model.Leaving?.With[0] ?? "").StartsWith(model.Addons.Count(a => a.IsOn && !a.IsBroken).ToString()));
+        kit.Check("and gives the window back", await Until(() => model.Leaving is null && !window.Takeoff.IsVisible, 40));
+        await model.Fly(from);
+        await Task.Delay(200);
+        model.Leaving?.Done.TrySetResult();
+        kit.Check("a click brings Feather back sooner", await Until(() => !window.Takeoff.IsVisible, 12));
+        kit.Check($"nothing failed on the way ({model.Jobs.FirstOrDefault(j => j.IsFailed)?.Text})", !model.Jobs.Any(j => j.IsFailed));
     }
 }
 #endif

@@ -7,8 +7,9 @@ namespace Feather.Core;
 /// Something worth having. A Repo with an Asset installs in one click, a Tool installs from the Tools list,
 /// and the rest open their own page.
 /// </summary>
+/// <param name="Photo">A large picture of exactly this mod, from its makers' own pages.</param>
 /// <param name="Team">Made by an organisation, whose picture is a logo and not someone's face.</param>
-public sealed record Pick(string Id, string Name, string By, string What, string Page, string? Repo = null, string? Asset = null, string? Package = null, string? Tool = null, string Note = "", bool Team = false, string? Tag = null)
+public sealed record Pick(string Id, string Name, string By, string What, string Page, string? Repo = null, string? Asset = null, string? Package = null, string? Tool = null, string Note = "", bool Team = false, string? Tag = null, string? Photo = null)
 {
     public bool Installs => Asset is not null || Tool is not null;
 }
@@ -32,9 +33,9 @@ public sealed partial class Picks(Env env, GitHub github)
     public static readonly Pick[] Essentials =
     [
         new("a32nx", "FlyByWire A32NX", "FlyByWire Simulations", "A detailed Airbus A320neo, and the free airliner most guides start with.", "https://github.com/flybywiresim/aircraft",
-            "flybywiresim/aircraft", @"^A32NX-stable\.7z$", "flybywire-aircraft-a320-neo", Team: true, Tag: For2024),
+            "flybywiresim/aircraft", @"^A32NX-stable\.7z$", "flybywire-aircraft-a320-neo", Team: true, Tag: For2024, Photo: "https://flybywiresim.com/pages/index/bg.png"),
         new("a380x", "FlyByWire A380X", "FlyByWire Simulations", "The four-engine A380 for long flights, by the same team.", "https://github.com/flybywiresim/aircraft",
-            "flybywiresim/aircraft", @"^A380X-stable-4K\.7z$", "flybywire-aircraft-a380-842", Team: true, Tag: For2024),
+            "flybywiresim/aircraft", @"^A380X-stable-4K\.7z$", "flybywire-aircraft-a380-842", Team: true, Tag: For2024, Photo: "https://raw.githubusercontent.com/flybywiresim/docs/primary/docs/assets/hero-image.png"),
         new("navmap", "Little Navmap", "Alexander Barthel", "Plan a route, then watch your aircraft move along it.", "https://github.com/albar965/littlenavmap", "albar965/littlenavmap", Tool: "little-navmap"),
         new("fsltl", "FS Live Traffic Liveries", "FSLTL", "Real airline traffic at your airports. It has its own installer.", "https://github.com/FSLiveTrafficLiveries/base", "FSLiveTrafficLiveries/base", Team: true),
         new("c17", "C-17 Globemaster III", "Delta Simulations", "A free military transport with a large cargo bay.", "https://github.com/Delta-Simulations/MSFS-C-17",
@@ -42,7 +43,7 @@ public sealed partial class Picks(Env env, GitHub github)
         new("uh60", "UH-60M Black Hawk", "Delta Simulations", "A free helicopter with a full cockpit.", "https://github.com/Delta-Simulations/MSFS-H-60M",
             "Delta-Simulations/MSFS-H-60M", @"^deltasimulations-uh60\.zip$", Team: true),
         new("kln90b", "KLN 90B GPS", "falcon71", "A faithful classic GPS for older cockpits.", "https://github.com/falcon71/kln90b", "falcon71/kln90b", @"kln90b.*\.zip$"),
-        new("discus", "Discus-2c", "Got Friends", "A free glider for soaring on ridges and thermals. Free account needed.", "https://www.got-friends.com/"),
+        new("discus", "Discus-2c", "Got Friends", "A free glider for soaring on ridges and thermals. Free account needed.", "https://www.got-friends.com/products/discus-2c-standard", Photo: "https://cdn.shopify.com/s/files/1/0689/9469/5471/products/Discus.png?v=1677186235&width=1600"),
     ];
 
     // Mods tell people to copy them into the Community folder, and tools mostly don't.
@@ -150,8 +151,8 @@ public sealed partial class Picks(Env env, GitHub github)
 
     public async Task<Front> Look(Pick pick, Func<string, bool> isPicture, CancellationToken cancel = default)
     {
-        if (pick.Repo is null) return new(null, null, null);
-        var file = Path.Combine(env.Data, "pictures", "picks", pick.Id.Replace('/', '-') + ".img");
+        if (pick.Repo is null && pick.Photo is null) return new(null, null, null);
+        var file = Path.Combine(env.Data, "pictures", "front", pick.Id.Replace('/', '-') + ".img");
         var readme = "";
         // Several pages can want the same picture at the same moment.
         var turn = _looking.GetOrAdd(file, _ => new SemaphoreSlim(1));
@@ -161,7 +162,7 @@ public sealed partial class Picks(Env env, GitHub github)
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             var saved = Path.ChangeExtension(file, ".md");
             if (File.Exists(saved) && File.GetLastWriteTimeUtc(saved) > DateTime.UtcNow.AddDays(-7)) readme = await File.ReadAllTextAsync(saved, cancel);
-            else
+            else if (pick.Repo is not null)
             {
                 using var page = await GitHub.Http.GetAsync($"https://raw.githubusercontent.com/{pick.Repo}/HEAD/README.md", cancel);
                 if (page.IsSuccessStatusCode) readme = await page.Content.ReadAsStringAsync(cancel);
@@ -169,22 +170,42 @@ public sealed partial class Picks(Env env, GitHub github)
             }
             if (!File.Exists(file))
             {
-                var urls = PicturesIn(readme, pick.Repo).Take(4).ToList();
-                if (pick.Team) urls.Add($"https://github.com/{pick.Repo.Split('/')[0]}.png?size=400");
+                var urls = pick.Repo is null ? [] : PicturesIn(readme, pick.Repo).Take(4).ToList();
+                if (pick.Photo is not null) urls.Insert(0, pick.Photo);
+                var logo = pick.Team && pick.Repo is not null;
+                if (logo) urls.Add($"https://github.com/{pick.Repo!.Split('/')[0]}.png?size=400");
                 foreach (var url in urls)
                 {
+                    // Before settling for a logo, look at the picture inside the mod itself.
+                    if (logo && url == urls[^1] && await Inside(pick, file, isPicture, cancel)) break;
                     using var response = await GitHub.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel);
                     if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 12 << 20) continue;
                     await File.WriteAllBytesAsync(file, await response.Content.ReadAsByteArrayAsync(cancel), cancel);
-                    if (isPicture(file) || pick.Team && url == urls[^1]) break;
+                    if (isPicture(file) || logo && url == urls[^1]) break;
                     File.Delete(file);
                 }
+                if (!logo && !File.Exists(file)) await Inside(pick, file, isPicture, cancel);
             }
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException) { /* The feather stands in. */ }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or TaskCanceledException or JsonException) { /* The feather stands in. */ }
         finally { turn.Release(); }
         var (title, what) = Words(readme);
         return new(File.Exists(file) ? file : null, title, what);
+    }
+
+    /// <summary>The picture a mod carries of itself, from the file its makers released.</summary>
+    private async Task<bool> Inside(Pick pick, string file, Func<string, bool> isPicture, CancellationToken cancel)
+    {
+        if (pick is not { Repo: { } repo, Asset: { } asset, Tool: null }) return false;
+        try
+        {
+            if (GitHub.Find(repo, asset, await github.ReleaseJson(repo, pick.Tag, cancel)) is not { } release || await GitHub.Peek(release, Library.IsThumb, cancel) is not { } picture) return false;
+            await File.WriteAllBytesAsync(file, picture, cancel);
+            if (isPicture(file)) return true;
+            File.Delete(file);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or HttpRequestException or JsonException) { /* The next best picture will do. */ }
+        return false;
     }
 
     /// <summary>A front page's title and first sentence, as plain text.</summary>

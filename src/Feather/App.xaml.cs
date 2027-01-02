@@ -180,10 +180,12 @@ public partial class App : Application
         if (first) _ = window.Welcome();
     }
 
+    public static bool IsShown => Current.MainWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
+
     /// <summary>Says something by the clock when the window isn't there to say it.</summary>
     public static void Announce(string title, string text, Action clicked)
     {
-        if (Current.MainWindow is not { IsVisible: true }) ((App)Current)._tray?.Tell(title, text, clicked);
+        if (Model.TellsByClock && Current.MainWindow is not { IsVisible: true }) ((App)Current)._tray?.Tell(title, text, clicked);
     }
 
     public static void WentAway()

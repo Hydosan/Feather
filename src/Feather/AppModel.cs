@@ -99,6 +99,7 @@ public sealed partial class AppModel : Observable
     public async Task Start(Action<double, string> step)
     {
         await Open(_real, step);
+        if (!NeedsSetup) Screen = OpensOn switch { 1 => Screen.Library, 2 => Screen.Browse, _ => Screen.Fly };
         Loaded = true;
         if (ChecksUpdates) _ = CheckUpdates();
         _ = FillHome();
@@ -601,7 +602,7 @@ public sealed partial class AppModel : Observable
     public Task UpdateMod(AddonRow row) => SourceOf(row) is var (repo, asset, page, tag) ? InstallFromGitHub(row.Title, repo, asset, page, tag) : Task.CompletedTask;
 
     /// <summary>Downloads a mod from its project's own releases, checks it, and files it in the library.</summary>
-    private async Task InstallFromGitHub(string name, string repo, string asset, string page, string? tag = null)
+    private async Task InstallFromGitHub(string name, string repo, string asset, string page, string? tag = null, Action<double>? progress = null)
     {
         var job = Begin($"Downloading {name}");
         using var cancel = new CancellationTokenSource();
@@ -614,8 +615,9 @@ public sealed partial class AppModel : Observable
             var folder = Path.Combine(_env.Data, "downloads", "mods");
             Directory.CreateDirectory(folder);
             file = Path.Combine(folder, Path.GetFileName(release.File));
-            await GitHub.Download(release, file, new Progress<double>(p => { if (job.ActionLabel is not null) job.Progress = p; }), cancel.Token);
+            await GitHub.Download(release, file, new Progress<double>(p => { if (job.ActionLabel is not null) { job.Progress = p; progress?.Invoke(p); } }), cancel.Token);
             (job.ActionLabel, job.Action) = (null, null);
+            progress?.Invoke(-1);
             foreach (var id in await Install(file, job)) Remember(id, c => (c.Page, c.Release, c.Asset) = (page, release.Version, GitHub.PatternFor(release.File)));
             _state.Save(_env);
             await CheckUpdates();
@@ -639,9 +641,15 @@ public sealed partial class AppModel : Observable
     // --- Recommended ---
 
     public ObservableCollection<PickRow> Essentials { get; } = [];
+    /// <summary>The one or two shown large, because their makers have a picture that can take it.</summary>
+    public ObservableCollection<PickRow> Leads { get; } = [];
+    /// <summary>The rest of the essentials.</summary>
+    public ObservableCollection<PickRow> Others { get; } = [];
     public ObservableCollection<PickRow> LivePicks { get; } = [];
     public string? PicksProblem { get; private set => Set(ref field, value); }
     public bool LoadingPicks { get; private set => Set(ref field, value); }
+    /// <summary>The recommended mods are on their way, and there's nothing to show in their place yet.</summary>
+    public bool PlacingPicks { get; private set => Set(ref field, value); }
     private DateOnly _picksFor;
     private int _shuffle;
     private HashSet<string> _toolsHere = [];
@@ -668,7 +676,13 @@ public sealed partial class AppModel : Observable
         var turn = today.DayNumber + _shuffle;
         Essentials.Clear();
         foreach (var (pick, _) in Picks.Essentials.Select((p, i) => (p, At: (i + turn) % Picks.Essentials.Length)).OrderBy(p => Has(p.p)).ThenBy(p => p.At)) Essentials.Add(new PickRow(pick, this));
-        foreach (var row in Essentials) _ = LoadPicture(row);
+        // The pictures decide which ones go large. They're on this PC after the first time, so that takes a moment at most.
+        var pictures = Task.WhenAll(Essentials.Select(LoadPicture));
+        PlacingPicks = Essentials.Count > 0 && Others.Count == 0;
+        await Task.WhenAny(pictures, Task.Delay(Leads.Count == 0 ? 2500 : 600));
+        PlaceLeads();
+        PlacingPicks = false;
+        if (!pictures.IsCompleted) _ = Late();
         Raise(nameof(HomePicks));
         try
         {
@@ -683,6 +697,21 @@ public sealed partial class AppModel : Observable
             PicksProblem = e is System.Text.Json.JsonException ? "GitHub sent an answer Feather can't read. Try again later." : Explain(e);
         }
         LoadingPicks = false;
+
+        async Task Late()
+        {
+            await pictures;
+            if (Leads.Count == 0) PlaceLeads();
+        }
+    }
+
+    private void PlaceLeads()
+    {
+        var leads = Essentials.Where(r => r.Large is not null).OrderBy(r => r.IsHere).Take(2).ToList();
+        Leads.Clear();
+        Others.Clear();
+        foreach (var row in leads) Leads.Add(row);
+        foreach (var row in Essentials.Except(leads)) Others.Add(row);
     }
 
     private async Task LoadPicture(PickRow row)
@@ -690,24 +719,34 @@ public sealed partial class AppModel : Observable
         // Small pictures are usually logos or buttons, so look on for a real one.
         row.Own = await Task.Run(() => _picks.Look(row.Pick, file => Pictures.Read(file, 800) is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >= 320, PixelHeight: >= 160 } p
             && p.PixelWidth >= p.PixelHeight * 0.9 && p.PixelWidth <= p.PixelHeight * 3.4));
-        if (row.Own.Picture is { } file) row.Picture = await Task.Run(() => Pictures.Read(file, 640));
+        if (row.Own.Picture is not { } file) return;
+        row.Picture = await Task.Run(() => Pictures.Read(file, 640));
+        if (row.Pick.Tool is null && await Task.Run(() => Pictures.Read(file, 1600)) is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >= 1100 } large && IsPhoto(large)) row.Large = large;
     }
 
     public async Task InstallPick(PickRow row)
     {
         if (!row.CanInstall) return;
-        row.IsBusy = true;
+        (row.Progress, row.IsBusy) = (-1, true);
         if (row.Pick.Tool is { } id)
         {
             await LoadTools();
-            await InstallTool(ToolRows.First(t => t.Tool.Id == id));
+            var tool = ToolRows.First(t => t.Tool.Id == id);
+            void Follow(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => row.Progress = tool.Progress;
+            tool.PropertyChanged += Follow;
+            await InstallTool(tool);
+            tool.PropertyChanged -= Follow;
             _toolsHere = [.. (await Task.Run(_tools.Installed)).Keys];
         }
         else
         {
-            await InstallFromGitHub(row.Name, row.Pick.Repo!, row.Pick.Asset!, row.Pick.Page, row.Pick.Tag);
+            await InstallFromGitHub(row.Name, row.Pick.Repo!, row.Pick.Asset!, row.Pick.Page, row.Pick.Tag, p => row.Progress = p);
         }
+        row.IsDone = row.IsHere;
         row.IsBusy = false;
+        if (!row.IsDone) return;
+        await Task.Delay(1500);
+        row.IsDone = false;
     }
 
     /// <summary>Asks the Get mods page to open an address.</summary>
@@ -798,7 +837,7 @@ public sealed partial class AppModel : Observable
         }
     }
 
-    public IReadOnlyList<string> AdsAllowedOn => _state.AdsAllowedOn;
+    public IReadOnlyList<string> AdsAllowedOn => [.. _state.AdsAllowedOn];
     public bool BlocksAdsOn(string site) => _state.BlocksAds && !_state.AdsAllowedOn.Contains(site, StringComparer.OrdinalIgnoreCase);
 
     public void BlockAdsOn(string site, bool block)
@@ -807,6 +846,7 @@ public sealed partial class AppModel : Observable
         if (!block) _state.AdsAllowedOn.Add(site);
         if (block) _state.BlocksAds = true;
         _state.Save(_env);
+        Raise(nameof(AdsAllowedOn));
         Raise(nameof(BlocksAds));
     }
 
@@ -858,7 +898,7 @@ public sealed partial class AppModel : Observable
         else Screen = tile.Kind == TileKind.Browse ? Screen.Browse : Screen.Library;
     }
 
-    private Task Apply(Preset preset, bool quiet = false) => Try(async () =>
+    internal Task Apply(Preset preset, bool quiet = false) => Try(async () =>
     {
         var (before, was) = (OnNow(), _state.ActivePreset);
         try
@@ -1438,7 +1478,7 @@ public sealed partial class AppModel : Observable
         job.ActionLabel = action;
         job.Action = run;
         job.State = JobState.Done;
-        await Task.Delay(action is null ? 5000 : 9000);
+        await Task.Delay(action is null ? 3500 : 7000);
         Jobs.Remove(job);
     }
 

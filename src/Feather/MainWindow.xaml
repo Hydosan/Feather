@@ -252,22 +252,13 @@
             </StackPanel>
         </DataTemplate>
 
-        <DataTemplate DataType="{x:Type app:SettingsSheet}">
-            <StackPanel Width="680" DataContext="{Binding Model}">
-                <TextBlock Text="Settings" Style="{StaticResource Heading}" Margin="0,0,0,12"/>
-                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=230}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-16,0"><pages:Options Margin="0,0,16,0"/></ScrollViewer>
-                <DockPanel Margin="0,16,0,0">
-                    <Button DockPanel.Dock="Right" Content="Done" Style="{StaticResource Primary}" Click="SheetYes" VerticalAlignment="Center" IsDefault="True" IsCancel="True"/>
-                    <TextBlock Text="{Binding VersionLine}" Style="{StaticResource Quiet}" FontSize="12.5" VerticalAlignment="Center"/>
-                </DockPanel>
-            </StackPanel>
-        </DataTemplate>
+        <DataTemplate DataType="{x:Type app:SettingsSheet}"><pages:SettingsPage DataContext="{Binding Model}"/></DataTemplate>
 
         <DataTemplate DataType="{x:Type app:WelcomeSheet}">
             <StackPanel Width="680" DataContext="{Binding Model}">
                 <TextBlock Text="Set up Feather" Style="{StaticResource Heading}"/>
                 <TextBlock Text="These fit your PC already. Change what you like, or skip this. It's all in Settings too." Style="{StaticResource Quiet}" Margin="0,2,0,8"/>
-                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=250}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-16,0"><pages:Options IsFirst="True" Margin="0,0,16,0"/></ScrollViewer>
+                <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=250}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-16,0"><pages:Options Margin="0,0,16,0"/></ScrollViewer>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                     <Button Content="Skip" Style="{StaticResource Text}" Click="SheetNo" IsCancel="True"/>
                     <Button Content="Make my folders and start" Style="{StaticResource Primary}" Click="SheetYes" Margin="8,0,0,0" IsDefault="True"/>
@@ -366,6 +357,21 @@
             <pages:TunePage x:Name="Tune" Visibility="Collapsed"/>
             <pages:CleanPage x:Name="Clean" Visibility="Collapsed"/>
             <pages:ToolsPage x:Name="Tools" Visibility="Collapsed"/>
+        </Grid>
+
+        <!-- Between pressing Fly and the sim being there: the picture from Home grows over the whole window. -->
+        <Grid x:Name="Takeoff" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" VerticalAlignment="Top" ClipToBounds="True" Background="{DynamicResource Bg}" Cursor="Hand" MouseLeftButtonUp="StopLeaving" Panel.ZIndex="1">
+            <ui:AddonArt x:Name="TakeoffArt" Picture="{Binding Hero}" Radius="0" RenderTransformOrigin="0.5,0.5"><ui:AddonArt.RenderTransform><ScaleTransform x:Name="TakeoffZoom"/></ui:AddonArt.RenderTransform></ui:AddonArt>
+            <Border x:Name="TakeoffShade" VerticalAlignment="Bottom" Height="300" Background="{StaticResource PictureShade}"/>
+            <StackPanel x:Name="TakeoffWords" VerticalAlignment="Bottom" Margin="28,0,28,30">
+                <TextBlock Text="{Binding Name}" Style="{StaticResource Title}" FontSize="44" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+                <ItemsControl ItemsSource="{Binding With}" Focusable="False" Margin="0,4,0,16">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Margin="0,0,22,4"><Path Data="M0,4.5 L4,8.5 L11.5,1" Stroke="{DynamicResource Ink}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" Margin="0,1,8,0"/><TextBlock Text="{Binding Mode=OneWay}" FontSize="15" Foreground="{DynamicResource Ink}"/></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ui:Meter x:Name="TakeoffMeter" Value="-1" Height="3" Width="280" HorizontalAlignment="Left"/>
+                <TextBlock Text="{Binding Status}" FontSize="14" Foreground="{DynamicResource Ink}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
         </Grid>
 
         <!-- Downloads and messages. It pushes the page up instead of covering it, so it also works beside the browser. -->

@@ -110,10 +110,34 @@ public sealed partial class AppModel
         if (SimRunning) throw new InvalidOperationException("The sim is already running. Close it first, because it only reads mods and graphics when it starts.");
         if (preset is not null && preset.Id != _state.ActivePreset) await Apply(preset, quiet: true);
         if (ActivePreset is { } now) await UseGraphics(now);
-        Say(ActivePreset is { } chosen ? $"Starting Flight Simulator with {chosen.Name}." : "Starting Flight Simulator.");
+        Depart(ActivePreset?.Name ?? "Your mods", $"{Count(OnNow().Count, "mod", "mods")} on", ActivePreset is { Graphics: not PresetGraphics.Keep and var aim } ? aim == PresetGraphics.Saved ? "This preset's own graphics" : $"{aim} graphics" : "Graphics as you left them", QuickStart ? "Without the intro" : null,
+            ActivePreset is { Tools.Count: > 0 and var tools } ? $"{Count(tools, "tool opens", "tools open")} with it" : null);
         Launches++;
         if (!_env.IsTest) Sim.Launch(_install, QuickStart);
     });
+
+    /// <summary>What's shown while the sim starts.</summary>
+    public Departure? Leaving { get; private set => Set(ref field, value); }
+
+    /// <summary>Fills the window with what you're flying with until the sim is there. A click or Esc brings Feather back sooner.</summary>
+    private async void Depart(string name, params string?[] with)
+    {
+        if (!App.IsShown)
+        {
+            Say($"Starting Flight Simulator. {name}.");
+            return;
+        }
+        Screen = Screen.Fly; // Other programs' windows and web pages would draw above it.
+        var now = Leaving = new Departure(name, [.. with.OfType<string>()]);
+        var until = DateTime.UtcNow.AddSeconds(_env.IsTest ? 1.4 : 40);
+        while (!SimRunning && DateTime.UtcNow < until && !now.Done.Task.IsCompleted) await Task.WhenAny(now.Done.Task, Task.Delay(200));
+        if (SimRunning && !now.Done.Task.IsCompleted)
+        {
+            now.IsOpen = true;
+            await Task.WhenAny(now.Done.Task, Task.Delay(1600));
+        }
+        if (Leaving == now) Leaving = null;
+    }
 
     public Preset? PresetNamed(string idOrName) => _state.Presets.FirstOrDefault(p => p.Id == idOrName) ?? _state.Presets.FirstOrDefault(p => p.Name.Equals(idOrName, StringComparison.CurrentCultureIgnoreCase));
 
@@ -124,7 +148,7 @@ public sealed partial class AppModel
         _state.Parked = OnNow();
         _state.Save(_env);
         await OnlyOn([]);
-        Say($"Starting without mods. {Count(_state.Parked.Count, "mod comes", "mods come")} back on when the sim closes.");
+        Depart("Without mods", $"{Count(_state.Parked.Count, "mod comes", "mods come")} back on when the sim closes", QuickStart ? "Without the intro" : null);
         Launches++;
         if (!_env.IsTest) Sim.Launch(_install!, QuickStart);
     });
@@ -145,7 +169,7 @@ public sealed partial class AppModel
         await Rescan();
     }
 
-    private Task MakeShortcut(Preset preset) => Try(async () =>
+    public Task MakeShortcut(Preset preset) => Try(async () =>
     {
         var desktop = _env.IsTest ? _env.Home : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         var name = string.Concat(preset.Name.Split(Path.GetInvalidFileNameChars())).Trim();
@@ -414,4 +438,14 @@ public sealed partial class AppModel
         ShowNotice();
         Say("Stopped looking. All your mods are back the way they were.");
     });
+}
+
+/// <summary>The moment between pressing Fly and the sim being there.</summary>
+public sealed class Departure(string name, IReadOnlyList<string> with) : Observable
+{
+    public string Name => name;
+    public IReadOnlyList<string> With => with;
+    public bool IsOpen { get; set { if (Set(ref field, value)) Raise(nameof(Status)); } }
+    public string Status => IsOpen ? "Flight Simulator is open. Have a good flight." : "Starting Flight Simulator";
+    public TaskCompletionSource Done { get; } = new();
 }

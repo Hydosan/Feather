@@ -15,7 +15,7 @@ public sealed partial class AppModel
     public ImageSource? Hero { get; private set { if (Set(ref field, value)) Raise(nameof(Ambient)); } }
 
     /// <summary>The picture whose colours fall over the window: the mod you're looking at, else the one on the home screen.</summary>
-    public ImageSource? Ambient => (Screen == Screen.Library ? Selected?.Picture : null) ?? Hero ?? (Addons.Count == 0 ? HomePicks.FirstOrDefault(p => IsPhoto(p.Picture))?.Picture : null);
+    public ImageSource? Ambient => !_state.TakesColours ? null : (Screen == Screen.Library ? Selected?.Picture : null) ?? Hero ?? (Addons.Count == 0 ? HomePicks.FirstOrDefault(p => IsPhoto(p.Picture))?.Picture : null);
     public string HeroTitle => ActivePreset?.Name ?? (Addons.Any(r => r.IsOn && !r.IsBroken) ? "Your mods" : "Flight Simulator 2024");
     public string HeroText => _state.Hunt is { } hunt ? $"{Count(hunt.On.Count, "mod", "mods")} on while looking for the crash" : ActivePreset is { } preset ? About(preset, preset.Addons.Count(id => Addons.Any(r => r.Addon.Id.Equals(id, StringComparison.OrdinalIgnoreCase))))
         : Addons.Count(r => r.IsOn && !r.IsBroken) is > 0 and var on ? $"{Count(on, "mod", "mods")} on" : "No mods on";
@@ -26,7 +26,11 @@ public sealed partial class AppModel
         Raise(nameof(HeroText));
         Raise(nameof(ActivePreset));
         // The mod's own picture first, then a picture you took yourself. Otherwise it's the plain feather.
-        var file = (_heroRow is { } row ? PictureFor(row.Addon) : null) ?? Shots.FirstOrDefault()?.File;
+        // With no mods at all it's one to start with, in its makers' picture, with their name on it.
+        var lead = Addons.Count == 0 ? _homePicks.FirstOrDefault(p => p.Large is not null) : null;
+        var file = (_heroRow is { } row ? PictureFor(row.Addon) : null) ?? Shots.FirstOrDefault()?.File ?? lead?.Own?.Picture;
+        HeroCredit = file is not null && file == lead?.Own?.Picture ? $"{lead.Name} by {lead.Pick.By}" : null;
+        Raise(nameof(ShowsFirstMods));
         if (file == _heroFile) return;
         _heroFile = file;
         _ = Load();
@@ -37,6 +41,10 @@ public sealed partial class AppModel
             if (file == _heroFile) Hero = picture;
         }
     }
+
+    /// <summary>What the large picture shows and who made it, when it's of a mod that isn't here.</summary>
+    public string? HeroCredit { get; private set => Set(ref field, value); }
+    public bool ShowsFirstMods => Addons.Count == 0 && HomePicks.Count > 0;
 
     public ObservableCollection<ShotRow> Shots { get; } = [];
     public bool HasShots => Shots.Count > 0;
@@ -120,7 +128,7 @@ public sealed partial class AppModel
     // --- Something to start with ---
 
     /// <summary>A few recommended mods with their own pictures, for people who have none yet.</summary>
-    public IReadOnlyList<PickRow> HomePicks => [.. _homePicks.Where(p => p.Picture is not null).OrderByDescending(p => IsPhoto(p.Picture)).Take(4)];
+    public IReadOnlyList<PickRow> HomePicks => [.. _homePicks.Where(p => p.Picture is not null).OrderByDescending(p => p.Large is not null).ThenByDescending(p => IsPhoto(p.Picture)).Take(4)];
     /// <summary>Square pictures are usually logos.</summary>
     private static bool IsPhoto(ImageSource? picture) => picture is not null && picture.Width > picture.Height * 1.25;
     private List<PickRow> _homePicks = [];
@@ -138,6 +146,7 @@ public sealed partial class AppModel
         _homePicks = [.. Enumerable.Range(0, mods.Count).Select(i => new PickRow(mods[(i + turn) % mods.Count], this))];
         await Task.WhenAll(_homePicks.Select(LoadPicture));
         Raise(nameof(HomePicks));
+        ShowHero();
         Raise(nameof(Ambient));
     }
 }

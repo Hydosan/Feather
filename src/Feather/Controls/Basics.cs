@@ -146,8 +146,6 @@ public sealed class OptionRow : ContentControl
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(nameof(Text), typeof(string), typeof(OptionRow));
     public string? Title { get => (string?)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string? Text { get => (string?)GetValue(TextProperty); set => SetValue(TextProperty, value); }
-    /// <summary>Left out of the setup on the first start, because the automatic choice suits nearly everyone.</summary>
-    public bool Extra { get; set; }
 }
 
 /// <summary>Visible when there is something to show: text, an object, or a list with items.</summary>

@@ -152,15 +152,46 @@ public sealed partial class GitHub(Env env)
     /// Whether a released zip is a mod that can be installed as it is. Reads only the list of names at the
     /// end of the file. Archives that come with their own installer are left to their own page.
     /// </summary>
-    public static async Task<bool> HoldsMod(Release release, CancellationToken cancel = default)
+    public static async Task<bool> HoldsMod(Release release, CancellationToken cancel = default) =>
+        await ListOf(release, cancel) is { } list && IsMod([.. FilesIn(list).Select(f => f.Name)]);
+
+    /// <summary>
+    /// The first file in a released zip that's wanted, without downloading the rest. Mods carry a picture of
+    /// themselves, which is a few hundred kilobytes in a file of gigabytes.
+    /// </summary>
+    public static async Task<byte[]?> Peek(Release release, Func<string, bool> wanted, CancellationToken cancel = default)
+    {
+        if (!release.File.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || await ListOf(release, cancel) is not { } list) return null;
+        if (FilesIn(list).FirstOrDefault(f => wanted(f.Name) && f.Packed is > 0 and < 8 << 20) is not { Name: not null } file) return null;
+        // The file's own header repeats its name, and may hold more notes than the list does.
+        var part = await Part(release, file.At, Math.Min(release.Size, file.At + 30 + 2048 + file.Packed), cancel);
+        if (part.Length < 30 || !part.AsSpan(0, 4).SequenceEqual("PK\x03\x04"u8)) return null;
+        var from = 30 + BitConverter.ToUInt16(part, 26) + BitConverter.ToUInt16(part, 28);
+        if (from + file.Packed > part.Length) return null;
+        var packed = new MemoryStream(part, from, (int)file.Packed);
+        if (file.Method == 0) return packed.ToArray();
+        if (file.Method != 8) return null;
+        using var open = new System.IO.Compression.DeflateStream(packed, System.IO.Compression.CompressionMode.Decompress);
+        var full = new MemoryStream();
+        var buffer = new byte[81920];
+        for (int n; (n = await open.ReadAsync(buffer, cancel)) > 0;)
+        {
+            if (full.Length + n > 24 << 20) return null;
+            full.Write(buffer, 0, n);
+        }
+        return full.ToArray();
+    }
+
+    /// <summary>A zip's own list of files, which is at its end.</summary>
+    private static async Task<byte[]?> ListOf(Release release, CancellationToken cancel)
     {
         var tail = await Part(release, Math.Max(0, release.Size - (1 << 17)), release.Size, cancel);
         var end = tail.AsSpan().LastIndexOf("PK\x05\x06"u8);
-        if (end < 0 || end + 20 > tail.Length) return false;
+        if (end < 0 || end + 20 > tail.Length) return null;
         long size = BitConverter.ToUInt32(tail, end + 12), start = BitConverter.ToUInt32(tail, end + 16);
-        if (size > 16 << 20 || start + size > release.Size) return false; // Too long a list, or a kind of zip that keeps it elsewhere.
+        if (size > 16 << 20 || start + size > release.Size) return null; // Too long a list, or a kind of zip that keeps it elsewhere.
         var from = release.Size - tail.Length;
-        return IsMod(NamesIn(start >= from ? tail[(int)(start - from)..end] : await Part(release, start, start + size, cancel)));
+        return start >= from ? tail[(int)(start - from)..end] : await Part(release, start, start + size, cancel);
     }
 
     private static async Task<byte[]> Part(Release release, long from, long to, CancellationToken cancel)
@@ -174,18 +205,19 @@ public sealed partial class GitHub(Env env)
         return await response.Content.ReadAsByteArrayAsync(cancel);
     }
 
-    /// <summary>The names in a zip's own list of files.</summary>
-    private static List<string> NamesIn(byte[] list)
+    private readonly record struct Entry(string Name, int Method, long Packed, long At);
+
+    private static List<Entry> FilesIn(byte[] list)
     {
-        var names = new List<string>();
+        var files = new List<Entry>();
         for (var at = 0; at + 46 <= list.Length && list.AsSpan(at, 4).SequenceEqual("PK\x01\x02"u8);)
         {
             int name = BitConverter.ToUInt16(list, at + 28), extra = BitConverter.ToUInt16(list, at + 30), note = BitConverter.ToUInt16(list, at + 32);
             if (at + 46 + name > list.Length) break;
-            names.Add(System.Text.Encoding.UTF8.GetString(list, at + 46, name).Replace('\\', '/'));
+            files.Add(new(System.Text.Encoding.UTF8.GetString(list, at + 46, name).Replace('\\', '/'), BitConverter.ToUInt16(list, at + 10), BitConverter.ToUInt32(list, at + 20), BitConverter.ToUInt32(list, at + 42)));
             at += 46 + name + extra + note;
         }
-        return names;
+        return files;
     }
 
     /// <summary>True when the files are one or more packages near the top, with no program beside them.</summary>
@@ -204,7 +236,7 @@ public sealed partial class GitHub(Env env)
     private static HttpClient CreateClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) };
-        http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Feather", typeof(GitHub).Assembly.GetName().Version!.ToString(2)));
+        http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Feather", System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(2) ?? "0"));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*", 0.5));
         return http;

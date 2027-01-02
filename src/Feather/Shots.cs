@@ -63,7 +63,7 @@ internal static partial class Probe
         model.Screen = Screen.Fly;
         _ = model.Ask(new SettingsSheet(model));
         await Task.Delay(500);
-        Descendants<ScrollViewer>(window.SheetCard).First().ScrollToEnd(); // Past the rows that name folders on this PC.
+        Descendants<Pages.SettingsPage>(window.SheetCard).Single().Choose(3); // Names no folders on this PC.
         await Shot("settings");
         model.Sheet!.Result.TrySetResult(true);
         App.Quit();

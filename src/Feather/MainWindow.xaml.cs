@@ -26,10 +26,18 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName is nameof(AppModel.Screen)) Show(_model.Screen);
             if (e.PropertyName is nameof(AppModel.Sheet)) ShowSheet(_model.Sheet);
+            if (e.PropertyName is nameof(AppModel.Leaving)) ShowLeaving(_model.Leaving);
             if (e.PropertyName is "" or nameof(AppModel.Ambient)) Ambient.Picture = _model.Ambient;
             if (e.PropertyName is "" or nameof(AppModel.TextScale)) Scale();
         };
         Ambient.Picture = _model.Ambient;
+        if (_model.Screen != Screen.Fly) Show(_model.Screen); // Settings can choose the first page.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || _model.Leaving is not { } leaving) return;
+            leaving.Done.TrySetResult();
+            e.Handled = true;
+        };
         SizeChanged += (_, _) => Scale();
         Strip.Height = _model.Jobs.Count * JobHeight; // Loading may already have had something to say.
         _model.Jobs.CollectionChanged += (_, _) => Strip.To(HeightProperty, _model.Jobs.Count * JobHeight, 220, Strip.ActualHeight);
@@ -102,6 +110,40 @@ public partial class MainWindow : Window
         next.To(OpacityProperty, 1, 200, 0);
     }
 
+    // --- While the sim starts ---
+
+    private async void ShowLeaving(Departure? leaving)
+    {
+        if (leaving is null)
+        {
+            await Takeoff.ToAsync(OpacityProperty, 0, 260);
+            if (_model.Leaving is not null) return;
+            Takeoff.Visibility = Visibility.Collapsed;
+            TakeoffZoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            TakeoffZoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            return;
+        }
+        var onPicture = _model.Hero is not null && !App.IsContrast;
+        TakeoffArt.Visibility = App.IsContrast ? Visibility.Hidden : Visibility.Visible;
+        TakeoffShade.Visibility = onPicture ? Visibility.Visible : Visibility.Hidden;
+        TakeoffWords.Resources.MergedDictionaries.Clear();
+        if (onPicture) TakeoffWords.Resources.MergedDictionaries.Add(Pages.FlyPage.White);
+        TakeoffWords.DataContext = leaving;
+        (Takeoff.Visibility, Takeoff.VerticalAlignment) = (Visibility.Visible, VerticalAlignment.Top);
+        Takeoff.To(OpacityProperty, 1, 0);
+        var full = Host.ActualHeight + Strip.ActualHeight;
+        // Starts as the picture on Home and grows down over the page.
+        TakeoffZoom.To(ScaleTransform.ScaleXProperty, 1.06, 6000, 1);
+        TakeoffZoom.To(ScaleTransform.ScaleYProperty, 1.06, 6000, 1);
+        TakeoffWords.To(OpacityProperty, 1, 420, 0);
+        await Takeoff.ToAsync(HeightProperty, full, 620, Fly.BannerHeight, inOut: true);
+        // From here on it follows the window's own size.
+        Takeoff.BeginAnimation(HeightProperty, null);
+        Takeoff.VerticalAlignment = VerticalAlignment.Stretch;
+    }
+
+    private void StopLeaving(object sender, MouseButtonEventArgs e) => _model.Leaving?.Done.TrySetResult();
+
     // --- Sheets ---
 
     private async void ShowSheet(Sheet? sheet)
@@ -141,6 +183,7 @@ public partial class MainWindow : Window
     // --- Settings ---
 
     private void OpenSettings(object sender, RoutedEventArgs e) => _ = _model.Ask(new SettingsSheet(_model));
+    internal void OpenSettingsForCheck() => OpenSettings(this, new RoutedEventArgs());
 
     /// <summary>Asks once how things should be. Every choice is already made, so skipping is fine.</summary>
     public async Task Welcome()

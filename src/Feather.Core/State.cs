@@ -100,6 +100,14 @@ public sealed class State
     /// <summary>Keeps the version an update replaces.</summary>
     public bool KeepsPrevious { get; set; } = true;
     public string? SimBriefName { get; set; }
+    /// <summary>Lets the colours of pictures fall over the window.</summary>
+    public bool TakesColours { get; set; } = true;
+    /// <summary>The page Feather opens on: Home, Library or Get mods.</summary>
+    public int OpensOn { get; set; }
+    /// <summary>Says things by the clock while the window is closed.</summary>
+    public bool TellsByClock { get; set; } = true;
+    /// <summary>When everything was last saved in a backup file.</summary>
+    public DateTime? BackedUp { get; set; }
     public TextSize TextSize { get; set; }
     /// <summary>The mods to put back after one flight without any.</summary>
     public List<string>? Parked { get; set; }

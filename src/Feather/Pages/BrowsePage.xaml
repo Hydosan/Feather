@@ -34,8 +34,13 @@
                         <TextBlock Style="{StaticResource Quiet}" Text="Free add-ons that FS2024 guides name most, and well-liked open source ones."/>
                     </StackPanel>
                 </DockPanel>
-                <ItemsControl ItemsSource="{Binding Essentials}" ItemTemplate="{StaticResource Pick}" Focusable="False">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Tiles Least="230" Ratio="0" Below="258" Gap="12"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ui:Meter Value="-1" Height="3" Width="180" HorizontalAlignment="Left" Margin="0,8,0,8" Visibility="{Binding PlacingPicks, Converter={StaticResource Show}}"/>
+                <ItemsControl x:Name="LeadList" ItemsSource="{Binding Leads}" Focusable="False" Visibility="{Binding Leads.Count, Converter={StaticResource Any}}" Margin="0,2,0,12">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Tiles Least="440" Ratio="0" Below="290" Gap="12" Even="True"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate><DataTemplate><pages:LeadCard/></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl x:Name="OtherList" ItemsSource="{Binding Others}" ItemTemplate="{StaticResource Pick}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Tiles Least="230" Ratio="0" Below="258" Gap="12" Even="True"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 </ItemsControl>
 
                 <TextBlock Text="Hot on the mod sites" Style="{StaticResource Heading}" Margin="0,22,0,0"/>
@@ -51,7 +56,7 @@
                 <ui:Meter Value="-1" Height="3" Width="180" HorizontalAlignment="Left" Margin="0,14,0,0" Visibility="{Binding LoadingPicks, Converter={StaticResource Show}}"/>
                 <TextBlock Text="{Binding PicksProblem}" Foreground="{DynamicResource Caution}" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="{Binding PicksProblem, Converter={StaticResource Any}}"/>
                 <ItemsControl ItemsSource="{Binding LivePicks}" ItemTemplate="{StaticResource Pick}" Focusable="False" Margin="0,10,0,0">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Tiles Least="230" Ratio="0" Below="258" Gap="12"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ui:Tiles Least="230" Ratio="0" Below="258" Gap="12" Even="True"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 </ItemsControl>
             </StackPanel>
         </ScrollViewer>

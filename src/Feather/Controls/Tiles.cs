@@ -41,6 +41,21 @@ public sealed class Tiles : Panel
     public double Gap { get; set; } = 18;
     /// <summary>A fixed height added to each tile.</summary>
     public double Below { get; set; }
+    /// <summary>Spreads the tiles over the rows, so the last one is as full as the rest. The height has to be fixed for this.</summary>
+    public bool Even { get; set; }
+
+    /// <summary>Where each tile goes when every row is filled from side to side. Rows with fewer tiles come first, a little wider.</summary>
+    internal static IEnumerable<Rect> Spread(int count, int columns, double across, double height, double gap)
+    {
+        if (count == 0) yield break;
+        var rows = (count + columns - 1) / columns;
+        for (var row = 0; row < rows; row++)
+        {
+            var here = count / rows + (row >= rows - count % rows ? 1 : 0);
+            var width = Math.Max(1, (across - gap * (here - 1)) / here);
+            for (var i = 0; i < here; i++) yield return new Rect(i * (width + gap), row * (height + gap), width, height);
+        }
+    }
 
     private TileLayout Layout(double across)
     {
@@ -51,13 +66,22 @@ public sealed class Tiles : Panel
     protected override Size MeasureOverride(Size available)
     {
         var layout = Layout(available.Width);
-        foreach (UIElement child in InternalChildren) child.Measure(new Size(layout.Width, layout.Height));
+        if (Even)
+        {
+            foreach (var (child, at) in InternalChildren.Cast<UIElement>().Zip(Spread(InternalChildren.Count, layout.Columns, double.IsInfinity(available.Width) ? layout.Width : available.Width, layout.Height, Gap))) child.Measure(at.Size);
+        }
+        else foreach (UIElement child in InternalChildren) child.Measure(new Size(layout.Width, layout.Height));
         return new Size(double.IsInfinity(available.Width) ? layout.Width : available.Width, Math.Max(0, layout.Rows(InternalChildren.Count) * layout.Row - Gap));
     }
 
     protected override Size ArrangeOverride(Size size)
     {
         var layout = Layout(size.Width);
+        if (Even)
+        {
+            foreach (var (child, at) in InternalChildren.Cast<UIElement>().Zip(Spread(InternalChildren.Count, layout.Columns, size.Width, layout.Height, Gap))) child.Arrange(at);
+            return size;
+        }
         for (var i = 0; i < InternalChildren.Count; i++) InternalChildren[i].Arrange(layout.At(i, 0));
         return size;
     }
@@ -158,16 +182,43 @@ public sealed class TileGrid : VirtualizingPanel, IScrollInfo
     protected override Size ArrangeOverride(Size size)
     {
         var generator = ItemContainerGenerator;
+        var items = ItemsControl.GetItemsOwner(this)?.Items;
+        var places = new Dictionary<object, Point>();
+        var slides = _slides && _places.Count > 0 && Motion.Enabled && IsVisible;
         for (var i = 0; i < InternalChildren.Count; i++)
         {
             var index = generator.IndexFromGeneratorPosition(new GeneratorPosition(i, 0));
-            InternalChildren[i].Arrange(_layout.At(index, Offset));
+            var (child, at) = (InternalChildren[i], _layout.At(index, Offset));
+            child.Arrange(at);
+            if (items is null || index < 0 || index >= items.Count) continue;
+            var key = items[index] is AddonRow row ? row.Addon.Id : items[index];
+            places.TryAdd(key, at.TopLeft);
+            if (!slides || at.Bottom < 0 || at.Top > _view.Height) continue;
+            if (!_places.TryGetValue(key, out var was)) child.To(OpacityProperty, 1, 260, 0);
+            else if ((was - at.TopLeft).Length > 1) Slide(child, was - at.TopLeft);
         }
+        (_places, _slides) = (places, false);
         return size;
+    }
+
+    // Where each item was the last time, so it can move from there when the order changes.
+    private Dictionary<object, Point> _places = [];
+    private bool _slides;
+    /// <summary>How many tiles moved to another place, for the window check.</summary>
+    internal int Slid { get; private set; }
+
+    private void Slide(UIElement tile, Vector from)
+    {
+        Slid++;
+        var move = new TranslateTransform();
+        tile.RenderTransform = move;
+        move.To(TranslateTransform.XProperty, 0, 340, from.X);
+        move.To(TranslateTransform.YProperty, 0, 340, from.Y);
     }
 
     protected override void OnItemsChanged(object sender, ItemsChangedEventArgs args)
     {
+        _slides = true;
         if (args.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace or NotifyCollectionChangedAction.Move && args.ItemUICount > 0)
             RemoveInternalChildRange((args.Action == NotifyCollectionChangedAction.Move ? args.OldPosition : args.Position).Index, args.ItemUICount);
         base.OnItemsChanged(sender, args);

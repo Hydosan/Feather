@@ -341,10 +341,18 @@ public sealed class PickRow(Pick pick, AppModel model) : Observable
     public string By => Pick.Note.Length > 0 ? $"{Pick.By}. {Pick.Note}" : Pick.By;
     public string What => Pick.What.Length > 0 ? Pick.What : Own?.What ?? "";
     public ImageSource? Picture { get; set => Set(ref field, value); }
+    /// <summary>The same picture for a large place, when it's sharp enough for one.</summary>
+    public ImageSource? Large { get; set => Set(ref field, value); }
     public bool IsBusy { get; set { if (Set(ref field, value)) Refresh(); } }
+    /// <summary>How far the download is, or below 0 while that isn't known.</summary>
+    public double Progress { get; set { var was = BusyLabel; if (Set(ref field, value) && BusyLabel != was) Raise(nameof(BusyLabel)); } } = -1;
+    public string BusyLabel => Progress is >= 0 and < 1 ? "Downloading" : "Installing";
+    /// <summary>It was just installed, so the button shows a tick for a moment.</summary>
+    public bool IsDone { get; set { if (Set(ref field, value)) Refresh(); } }
+    public bool HasButton => Pick.Installs && (!IsHere || IsBusy || IsDone);
     public bool IsHere => model.Has(Pick);
     public bool CanInstall => Pick.Installs && !IsHere && !IsBusy;
-    public string State => IsHere ? "You have this" : IsBusy ? "Installing" : "";
+    public string State => IsHere && !HasButton ? "You have this" : "";
     public void Refresh() => Raise("");
 }
 
