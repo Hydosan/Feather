@@ -6,6 +6,12 @@ A content manager and launcher for Microsoft Flight Simulator 2024. Mods, graphi
 
 > **Early version.** Feather 0.4 passes its own tests, but it hasn't been used with a real copy of FS2024 yet. Keep a backup of your Community folder. See [what isn't tested](#what-isnt-tested-yet).
 
+## Download
+
+Get `Feather-Setup.exe` from the [latest release](https://github.com/Hydosan/Feather/releases/latest). You choose the folder, the shortcuts and whether it starts with Windows. It installs for you alone, needs no administrator, and can be removed in Windows' settings.
+
+It needs Windows 10 or 11 and Microsoft's free .NET 10 Desktop Runtime. Setup tells you if that's missing. The setup program isn't signed, so Windows may warn about it. To check your download, compare it with the checksum GitHub shows beside the file.
+
 ## What it does
 
 **Home.** Start the sim with your mods, graphics and tools set in one click. Three checks show what needs doing first. Quick start asks the sim to skip its logos and intro video. Your newest SimBrief plan and the weather at both airports show here too.
@@ -58,8 +64,6 @@ Then open `dist\Feather\Feather.exe`. To make the setup program, `dist\Feather-S
 powershell -ExecutionPolicy Bypass -File setup\build.ps1
 ```
 
-You choose the folder, the shortcuts and whether it starts with Windows. It installs for you alone, needs no administrator, and can be removed in Windows' settings. It isn't signed, so Windows may warn about it. There's no ready-made download yet.
-
 ## Documentation
 
 - [Guide](docs/guide.md): installing, first start, and each screen
@@ -70,7 +74,7 @@ You choose the folder, the shortcuts and whether it starts with Windows. It inst
 - Flying with a real FS2024 install, including frame counting and flight logging
 - Quick start. What it saves varies, and the Microsoft Store version may still play the video
 - The studios' own apps inside Feather. It works with an old Windows program, a browser-based one and one that shows a start window first, but iniManager, the Fenix app and PMDG Operations Center themselves haven't been tried. Apps that run as administrator can't be held, so they keep their own window
-- Updating Feather from a real release. The notice, the download and its check have been tried with a stand-in for GitHub, and so has the setup program's own update, but there are no releases here yet
+- Updating Feather from one release to the next. 0.4 is the first release, so there's nothing newer to update to yet. The notice, the download and its check have been tried with a stand-in for GitHub, and so has the setup program's own update
 - How mods say which sim they're for. Feather reads what the sim's own tools write into a mod. Many mods say nothing, and then it tells you so
 
 Feather isn't affiliated with Microsoft, Asobo Studio, any mod site or any studio named here. Names and pictures of mods belong to their makers.
