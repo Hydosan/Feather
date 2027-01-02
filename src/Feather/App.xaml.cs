@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -51,9 +52,11 @@ public partial class App : Application
         _single = new Mutex(true, name, out var first);
         if (!first)
         {
-            if (!quietly) await Pass(name, Option("--fly") is { } wanted ? "fly " + wanted : "show");
-            Shutdown();
-            return;
+            if (quietly || !await Pass(name, Option("--fly") is { } wanted ? "fly " + wanted : "show") || !IsFree(_single))
+            {
+                Shutdown();
+                return;
+            }
         }
 
         Resources["Fast"] = Motion.For(130);
@@ -221,21 +224,48 @@ public partial class App : Application
         }
     }
 
-    private static async Task Pass(string name, string wish)
+    /// <summary>Tells the Feather that's open what was asked. An older one would only bring itself back, so that one can be closed instead.</summary>
+    /// <returns>Whether it closed, and this one can start.</returns>
+    private static async Task<bool> Pass(string name, string wish, bool mayClose = true)
     {
         try
         {
             AllowSetForegroundWindow(uint.MaxValue);
             await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
             await pipe.ConnectAsync(3000);
+            if (mayClose && GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var id))
+            {
+                using var other = Process.GetProcessById(id);
+                var (file, mine) = (other.MainModule!.FileVersionInfo, typeof(App).Assembly.GetName().Version!);
+                var version = new Version(file.FileMajorPart, file.FileMinorPart, file.FileBuildPart);
+                if (version < new Version(mine.Major, mine.Minor, mine.Build))
+                {
+                    var question = $"Feather {version} is still open, from {Path.GetDirectoryName(file.FileName)}.\n\nClose it and open Feather {mine.ToString(3)}? Anything the old one is still doing stops.";
+                    if (MessageBox.Show(question, "Feather", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return await Pass(name, wish, mayClose: false);
+                    if (await Task.Run(() => OtherCopy.Close(other))) return true;
+                    MessageBox.Show($"Feather {version} didn't close. Right-click its icon by the clock, choose Quit, and open this one again.", "Feather", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return false;
+                }
+            }
             await using var writer = new StreamWriter(pipe);
             await writer.WriteLineAsync(wish);
         }
-        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // It's just starting or just closing. Nothing more to do here.
         }
+        return false;
     }
+
+    private static bool IsFree(Mutex single)
+    {
+        try { return single.WaitOne(5000); }
+        catch (AbandonedMutexException) { return true; } // The old one ended without letting go, and now it's ours.
+    }
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out int process);
 
     // --- Colours ---
 

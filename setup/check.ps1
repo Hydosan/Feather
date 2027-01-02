@@ -10,6 +10,21 @@ New-Item -ItemType Directory -Force $Folder | Out-Null; Set-Content "$Folder\set
 $to = "$Folder\App"; $both = @("`"/to:$to`"", "`"/test:$Folder`""); $keys = 'HKCU:\Software\FeatherSetupTest'
 Remove-Item $keys -Recurse -Force -ErrorAction SilentlyContinue
 
+# The window itself, with its real buttons. It opens off the screen.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Find($name) { $script:window.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $name)) }
+function Open-Setup([string[]]$a) {
+    $script:shown = Start-Process $Setup -ArgumentList $a -PassThru; $script:window = $null
+    for ($i = 0; $i -lt 60 -and -not ($script:window -and (Find 'Yes')); $i++) { Start-Sleep -Milliseconds 150; $script:window = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $script:shown.Id)) }
+    if (-not $script:window) { Stop-Process -Id $script:shown.Id; throw 'The setup window did not open.' }
+}
+function Press($name) { (Find $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Tick($name) { (Find $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+function Ticked($name) { (Find $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
+function Say($name) { (Find $name).Current.Name }
+function Type-Folder($folder) { (Find 'To').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($folder); Start-Sleep -Milliseconds 150 }
+function Target($link) { (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath }
+
 Check 'a quiet install ends well' ((Run $Setup (@('/quiet', '/desktop') + $both)) -eq 0)
 Check 'the app and its remover are there' ((Test-Path "$to\Feather.exe") -and (Test-Path "$to\Uninstall.exe") -and (Test-Path "$to\installed.txt"))
 Check 'nothing half done is left' (-not (Test-Path "$to\.new") -and -not (Test-Path "$to\.old"))
@@ -29,7 +44,11 @@ $app = $null; for ($i = 0; $i -lt 40 -and -not $app; $i++) { Start-Sleep -Millis
 Check 'Feather opens again after it' ([bool]$app)
 if ($app) {
     Check 'an open Feather is never replaced' ((Run $Setup (@('/quiet') + $both)) -eq 3)
-    Stop-Process -Id $app.ProcessId; (Get-Process -Id $app.ProcessId -ErrorAction SilentlyContinue) | Wait-Process -Timeout 10
+    Open-Setup @("`"/test:$Folder`""); Press 'Yes'; Start-Sleep -Milliseconds 400
+    Check "the window asks to close it ($(Say 'Words'))" ((Say 'Head') -eq 'Feather is still open' -and (Say 'Words') -like "*$to*" -and (Say 'Yes') -eq 'Close it and continue' -and (Get-Process -Id $app.ProcessId -ErrorAction SilentlyContinue))
+    Press 'Yes'; for ($i = 0; $i -lt 120 -and (Say 'Yes') -ne 'Open Feather'; $i++) { Start-Sleep -Milliseconds 150 }
+    Check "then it closes, and setup goes on ($(Say 'Head'))" ((Say 'Yes') -eq 'Open Feather' -and -not (Get-Process -Id $app.ProcessId -ErrorAction SilentlyContinue))
+    Press 'No'; [void]$script:shown.WaitForExit(5000)
 }
 
 # Something holds a file half way through: everything must be as it was.
@@ -41,21 +60,6 @@ Check 'and puts everything back' (-not (Compare-Object $before (Get-ChildItem $t
 
 New-Item -ItemType Directory -Force "$Folder\Other" | Out-Null; Set-Content "$Folder\Other\holiday.txt" 'x'
 Check 'a folder with other files is refused' ((Run $Setup @('/quiet', "`"/to:$Folder\Other`"", "`"/test:$Folder`"")) -eq 4 -and (Get-ChildItem "$Folder\Other").Count -eq 1)
-
-# The window itself, with its real buttons. It opens off the screen.
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-function Find($name) { $script:window.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $name)) }
-function Open-Setup([string[]]$a) {
-    $script:shown = Start-Process $Setup -ArgumentList $a -PassThru; $script:window = $null
-    for ($i = 0; $i -lt 60 -and -not ($script:window -and (Find 'Yes')); $i++) { Start-Sleep -Milliseconds 150; $script:window = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $script:shown.Id)) }
-    if (-not $script:window) { Stop-Process -Id $script:shown.Id; throw 'The setup window did not open.' }
-}
-function Press($name) { (Find $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-function Tick($name) { (Find $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
-function Ticked($name) { (Find $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
-function Say($name) { (Find $name).Current.Name }
-function Type-Folder($folder) { (Find 'To').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($folder); Start-Sleep -Milliseconds 150 }
-function Target($link) { (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath }
 
 $shell = New-Object -ComObject WScript.Shell
 $fly = $shell.CreateShortcut("$Folder\Desktop\Fly Airliners.lnk"); $fly.TargetPath = "$to\Feather.exe"; $fly.Arguments = '--fly 7'; $fly.Save()

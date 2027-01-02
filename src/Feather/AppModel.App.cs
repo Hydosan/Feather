@@ -158,7 +158,7 @@ public sealed partial class AppModel
 
     private readonly SelfUpdate _self;
     private DateTime? _selfChecked;
-    private readonly System.Windows.Threading.DispatcherTimer _selfWatch = new() { Interval = TimeSpan.FromHours(3) };
+    private readonly System.Windows.Threading.DispatcherTimer _selfWatch = new() { Interval = TimeSpan.FromHours(1) };
 
     /// <summary>This copy knows its own GitHub project.</summary>
     public bool CanUpdateItself => _self.IsSetUp;
@@ -178,7 +178,7 @@ public sealed partial class AppModel
         : IsCheckingItself ? "Looking for a newer version"
         : NewFeather is { } release ? $"You have {Version}. The update is {Files.Size(release.Size)}."
         : _selfChecked is { } at ? $"Nothing newer is out. Checked {FlightRow.Day(at)} at {at.ToLocalTime():HH:mm}."
-        : ChecksSelf ? "Feather looks for a newer version when it starts and every few hours." : "Feather only looks when you ask.";
+        : ChecksSelf ? "Feather looks for a newer version when it starts and every hour." : "Feather only looks when you ask.";
 
     private void RaiseSelf()
     {
@@ -198,7 +198,7 @@ public sealed partial class AppModel
         }
     }
 
-    /// <summary>Notices that Feather was just updated, then looks for the next version now and every few hours.</summary>
+    /// <summary>Notices that Feather was just updated, then looks for the next version now and every hour.</summary>
     private async Task WatchSelf()
     {
         var before = _state.RanVersion;
@@ -222,7 +222,7 @@ public sealed partial class AppModel
         IsCheckingItself = true;
         try
         {
-            NewFeather = await _self.Newer(asked ? TimeSpan.Zero : TimeSpan.FromHours(1));
+            NewFeather = await _self.Newer(asked ? TimeSpan.Zero : TimeSpan.FromMinutes(10));
             _selfChecked = DateTime.UtcNow;
             if (NewFeather is not { } release || _state.ToldVersion == release.Version) return;
             _state.ToldVersion = release.Version;

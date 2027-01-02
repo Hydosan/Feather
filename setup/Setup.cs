@@ -174,6 +174,25 @@ internal static class Work
         return Directory.Exists(folder) && Directory.EnumerateDirectories(folder, "10.*").Any();
     }
 
+    /// <summary>Every Feather that's open, whichever folder it runs from. A check only sees its own.</summary>
+    public static List<Process> Open(Places places, int except)
+    {
+        return Process.GetProcessesByName("Feather").Where(process =>
+        {
+            if (process.Id == except) return false;
+            try
+            {
+                var module = process.MainModule;
+                return module.FileVersionInfo.ProductName == "Feather" && (places.Test == null || module.FileName.StartsWith(places.Test + "\\", StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception e)
+            {
+                if (!(e is InvalidOperationException || e is System.ComponentModel.Win32Exception)) throw;
+                return false; // Someone else's, or just closed.
+            }
+        }).ToList();
+    }
+
     private static void StopIfRunning(string app)
     {
         foreach (var process in Process.GetProcessesByName("Feather"))
@@ -577,8 +596,38 @@ internal static class Program
             Part<StackPanel>("Row").Visibility = Visibility.Visible;
             yes.IsEnabled = no.IsEnabled = true;
         };
+        // An open one would come back to the front instead of the new one, so it goes first. That's asked.
+        var open = new List<Process>();
         yes.Click += async (s, e) =>
         {
+            if (!done && !update && Work.HasRuntime())
+            {
+                if (open.Count == 0)
+                {
+                    open = Work.Open(places, wait);
+                    if (open.Count > 0)
+                    {
+                        var file = open[0].MainModule.FileVersionInfo;
+                        Open("Feather is still open", string.Format("Version {0}.{1}.{2} is running from {3}. Setup closes it first, and anything it's still doing stops.", file.FileMajorPart, file.FileMinorPart, file.FileBuildPart, Path.GetDirectoryName(file.FileName)));
+                        options.Visibility = Visibility.Collapsed;
+                        yes.Content = "Close it and continue";
+                        return;
+                    }
+                }
+                else
+                {
+                    yes.IsEnabled = no.IsEnabled = false;
+                    var closed = await Task.Run(() => open.Select(Feather.OtherCopy.Close).ToList().All(c => c));
+                    yes.IsEnabled = no.IsEnabled = true;
+                    open.Clear();
+                    if (!closed)
+                    {
+                        Open("Feather didn't close", "Right-click its icon by the clock and choose Quit, then try again.");
+                        yes.Content = "Try again";
+                        return;
+                    }
+                }
+            }
             if (done) { Start(places); _window.Close(); }
             else if (!Work.HasRuntime()) { if ((string)yes.Content == "Open Microsoft's page") Process.Start("https://dotnet.microsoft.com/download/dotnet/10.0"); else missing(); }
             else await install();

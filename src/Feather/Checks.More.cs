@@ -229,7 +229,7 @@ internal static partial class Probe
             await kit.Shot("update-notice", 500);
             model.Jobs.Clear();
             await model.CheckSelf(asked: true);
-            kit.Check("not again every few hours", model.Jobs.Count == 0);
+            kit.Check("not again every hour", model.Jobs.Count == 0);
 
             window.UpdatePill.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             var sheet = await kit.Asked<FeatherSheet>();

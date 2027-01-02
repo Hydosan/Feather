@@ -85,6 +85,8 @@ Closing the window can leave Feather by the clock, so your tools still follow th
 
 ## Updating Feather
 
-Feather looks for a newer version when it starts and every few hours. When there is one, **Update** appears in the title bar. Press it to read what's new, then **Update** once more. Feather downloads it, checks it, closes, and opens again as the new version. Your mods, presets and settings stay as they are.
+Feather looks for a newer version when it starts and every hour. When there is one, **Update** appears in the title bar. Press it to read what's new, then **Update** once more. Feather downloads it, checks it, closes, and opens again as the new version. Your mods, presets and settings stay as they are.
+
+If an older Feather is still open, the new one and the setup program both offer to close it first.
 
 This works for copies installed with the setup program. A copy you built yourself doesn't look for updates.

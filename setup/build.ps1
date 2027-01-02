@@ -28,7 +28,7 @@ try {
     & "$net\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ "/out:$setup" "/win32icon:$root\src\Feather\Icons\Feather.ico" "/win32manifest:$PSScriptRoot\setup.manifest" `
         "/resource:$work\payload.zip,payload" "/resource:$PSScriptRoot\Setup.xaml,window" "/resource:$work\feather.txt,feather" `
         "/r:$net\WPF\PresentationFramework.dll" "/r:$net\WPF\PresentationCore.dll" "/r:$net\WPF\WindowsBase.dll" "/r:$net\System.Xaml.dll" "/r:$net\System.IO.Compression.dll" "/r:$net\System.IO.Compression.FileSystem.dll" "/r:$net\Microsoft.CSharp.dll" `
-        "$PSScriptRoot\Setup.cs" "$work\Version.cs"
+        "$PSScriptRoot\Setup.cs" "$root\src\Feather\OtherCopy.cs" "$work\Version.cs"
     if ($LASTEXITCODE) { throw 'The setup program did not build.' }
     "{0}  {1:N1} MB  {2}" -f $version, ((Get-Item $setup).Length / 1MB), $setup
 }
