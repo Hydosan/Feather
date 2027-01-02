@@ -48,7 +48,7 @@ internal static partial class Probe
             kit.Model.Sheet?.Result.TrySetResult(false);
             await Until(() => kit.Model.Sheet is null, 20);
             await Task.Delay(300);
-            await (part switch { "dock" => TryDocking(kit), "flights" => TryFlights(kit), "mods" => TryMods(kit), "drop" => TryDropping(kit), "update" => TryUpdating(kit), "links" => TryLinks(kit), "design" => TrySettings(kit), "motion" => TryMotion(kit), _ => TryLooks(kit) });
+            await (part switch { "dock" => TryDocking(kit), "flights" => TryFlights(kit), "mods" => TryMods(kit), "drop" => TryDropping(kit), "update" => TryUpdating(kit), "links" => TryLinks(kit), "design" => TrySettings(kit), "motion" => TryMotion(kit), "speed" => TrySpeed(kit), _ => TryLooks(kit) });
         }
         catch (Exception e)
         {

@@ -19,6 +19,20 @@ public static class Motion
     public static void To(this IAnimatable target, DependencyProperty property, double value, int ms, double? from = null, bool inOut = false) =>
         _ = target.ToAsync(property, value, ms, from, inOut);
 
+    /// <summary>
+    /// Moves something until it's ended. WPF lets go of a movement without an end only when it next cleans up memory,
+    /// and draws the whole window sixty times a second until then. So whoever starts one has to end it.
+    /// </summary>
+    public static AnimationClock Endlessly(this IAnimatable target, DependencyProperty property, AnimationTimeline way)
+    {
+        way.RepeatBehavior = RepeatBehavior.Forever;
+        var clock = way.CreateClock();
+        target.ApplyAnimationClock(property, clock);
+        return clock;
+    }
+
+    public static void End(this AnimationClock? clock) => clock?.Controller?.Remove();
+
     public static Task ToAsync(this IAnimatable target, DependencyProperty property, double value, int ms, double? from = null, bool inOut = false)
     {
         var done = new TaskCompletionSource();
@@ -100,12 +114,21 @@ public sealed class Meter : FrameworkElement
     public Brush? Fill { get => (Brush?)GetValue(FillProperty); set => SetValue(FillProperty, value); }
     public Brush? Track { get => (Brush?)GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
 
+    public Meter() => IsVisibleChanged += (_, _) => { if (Value < 0) Retarget(Value); };
+
+    private AnimationClock? _sweep;
+
     private void Retarget(double value)
     {
-        if (value < 0 && Motion.Enabled)
-            BeginAnimation(ShownProperty, new DoubleAnimation(0, 1, new Duration(TimeSpan.FromSeconds(1.4))) { RepeatBehavior = RepeatBehavior.Forever });
-        else
-            this.To(ShownProperty, Math.Clamp(value, 0, 1), 300);
+        if (value < 0 && Motion.Enabled && IsVisible)
+        {
+            _sweep ??= this.Endlessly(ShownProperty, new DoubleAnimation(0, 1, new Duration(TimeSpan.FromSeconds(1.4))));
+            return;
+        }
+        if (value < 0) BeginAnimation(ShownProperty, null);
+        else this.To(ShownProperty, Math.Clamp(value, 0, 1), 300);
+        _sweep.End();
+        _sweep = null;
     }
 
     protected override void OnRender(DrawingContext dc)

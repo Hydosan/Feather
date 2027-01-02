@@ -1,6 +1,7 @@
 # Builds Feather and packs it into one setup program: dist\Feather-Setup.exe.
 # The project named here is where Feather looks for newer versions of itself.
-param([string]$Repo = 'Hydosan/Feather')
+# With -Notes it also writes dist\feather.json, which goes into the release beside the setup program.
+param([string]$Repo = 'Hydosan/Feather', [string]$Notes)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $dotnet = if ($env:DOTNET_ROOT) { Join-Path $env:DOTNET_ROOT 'dotnet.exe' } else { 'dotnet' }
@@ -31,5 +32,12 @@ try {
         "$PSScriptRoot\Setup.cs" "$root\src\Feather\OtherCopy.cs" "$work\Version.cs"
     if ($LASTEXITCODE) { throw 'The setup program did not build.' }
     "{0}  {1:N1} MB  {2}" -f $version, ((Get-Item $setup).Length / 1MB), $setup
+    $info = Join-Path $root 'dist\feather.json'
+    if (Test-Path $info) { Remove-Item $info }
+    if ($Notes) {
+        $about = [ordered]@{ version = $version; published = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'); size = (Get-Item $setup).Length; sha256 = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant(); news = [IO.File]::ReadAllText((Resolve-Path $Notes)) }
+        [IO.File]::WriteAllText($info, (ConvertTo-Json $about))
+        $info
+    }
 }
 finally { Remove-Item $work -Recurse -Force }

@@ -143,7 +143,7 @@ public sealed partial class Installer(Library library)
         if (!Directory.EnumerateFileSystemEntries(StagingRoot).Any()) Directory.Delete(StagingRoot);
     }
 
-    private static void Unpack(string archive, string folder, IProgress<double>? progress)
+    private void Unpack(string archive, string folder, IProgress<double>? progress)
     {
         Directory.CreateDirectory(folder);
         if (Path.GetExtension(archive).Equals(".zip", StringComparison.OrdinalIgnoreCase))
@@ -176,7 +176,7 @@ public sealed partial class Installer(Library library)
     {
         using var zip = ZipFile.OpenRead(archive);
         var total = Math.Max(1, zip.Entries.Sum(e => e.Length));
-        EnsureSpace(folder, total);
+        Files.EnsureSpace(folder, total);
         long done = 0;
         foreach (var entry in zip.Entries)
         {
@@ -199,19 +199,26 @@ public sealed partial class Installer(Library library)
     }
 
     /// <summary>Windows 11 ships bsdtar, which reads 7z and rar and refuses paths that climb out of the folder.</summary>
-    private static void UnpackWithWindows(string archive, string folder, IProgress<double>? progress)
+    private void UnpackWithWindows(string archive, string folder, IProgress<double>? progress)
     {
-        EnsureSpace(folder, new FileInfo(archive).Length);
+        Files.EnsureSpace(folder, new FileInfo(archive).Length);
         var entries = Tar(["-tf", archive], null).Count;
         if (entries == 0) throw new InvalidDataException(Damaged);
         var done = 0;
-        Tar(["-xvf", archive, "-C", folder], () => progress?.Report(Math.Min(1, ++done / (double)Math.Max(1, entries))));
+        // Nothing says beforehand how much comes out, so the drive is watched while it's being written.
+        var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!);
+        Tar(["-xvf", archive, "-C", folder], () => progress?.Report(Math.Min(1, ++done / (double)Math.Max(1, entries))), mayGoOn: () => Free(drive) > Spare);
     }
 
     /// <summary>The names of the files in an archive, without unpacking it.</summary>
     internal static List<string> NamesIn(string archive, CancellationToken cancel) => Tar(["-tf", archive], null, cancel);
 
-    private static List<string> Tar(string[] args, Action? onLine, CancellationToken cancel = default)
+    /// <summary>What unpacking has to leave free on a drive.</summary>
+    private const long Spare = 1L << 30;
+    /// <summary>A test uses its own.</summary>
+    internal Func<DriveInfo, long> Free { get; init; } = drive => drive.AvailableFreeSpace;
+
+    private static List<string> Tar(string[] args, Action? onLine, CancellationToken cancel = default, Func<bool>? mayGoOn = null)
     {
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe"), args)
         {
@@ -220,6 +227,8 @@ public sealed partial class Installer(Library library)
             CreateNoWindow = true,
             UseShellExecute = false,
         };
+        const string Full = "Not enough space. What's in this archive doesn't fit on the drive, so it was not installed.";
+        if (mayGoOn?.Invoke() == false) throw new IOException(Full);
         using var tar = Process.Start(info)!;
         var output = new List<string>();
         var messages = new List<string>();
@@ -232,18 +241,24 @@ public sealed partial class Installer(Library library)
         };
         tar.BeginOutputReadLine();
         tar.BeginErrorReadLine();
-        using (cancel.Register(() => { try { tar.Kill(); } catch (InvalidOperationException) { /* It just finished. */ } })) tar.WaitForExit();
+        void Stop() { try { tar.Kill(); } catch (InvalidOperationException) { /* It just finished. */ } }
+        using (cancel.Register(Stop))
+        {
+            var full = false;
+            while (mayGoOn is not null && !tar.WaitForExit(100))
+            {
+                if (full || mayGoOn()) continue;
+                full = true;
+                Stop();
+            }
+            tar.WaitForExit(); // Also waits for its last lines.
+            if (full) throw new IOException(Full);
+        }
         cancel.ThrowIfCancellationRequested();
         if (tar.ExitCode == 0) return output;
         var reason = messages.LastOrDefault(m => !m.Contains("Error exit delayed")) ?? "";
         throw new InvalidDataException(reason.Contains("encrypt", StringComparison.OrdinalIgnoreCase) || reason.Contains("passphrase", StringComparison.OrdinalIgnoreCase)
             ? "This archive needs a password. Unpack it yourself, then drop the folder here."
             : Damaged);
-    }
-
-    private static void EnsureSpace(string folder, long needed)
-    {
-        var free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!).AvailableFreeSpace;
-        if (free < needed) throw new IOException($"Not enough space. This needs {Files.Size(needed)} and the drive has {Files.Size(free)} free.");
     }
 }

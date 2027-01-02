@@ -158,7 +158,9 @@ public sealed partial class AppModel
 
     private readonly SelfUpdate _self;
     private DateTime? _selfChecked;
-    private readonly System.Windows.Threading.DispatcherTimer _selfWatch = new() { Interval = TimeSpan.FromHours(1) };
+    private string? _selfProblem;
+    private static readonly TimeSpan Usually = TimeSpan.FromHours(1), Sooner = TimeSpan.FromMinutes(10);
+    private readonly System.Windows.Threading.DispatcherTimer _selfWatch = new() { Interval = Usually };
 
     /// <summary>This copy knows its own GitHub project.</summary>
     public bool CanUpdateItself => _self.IsSetUp;
@@ -177,6 +179,7 @@ public sealed partial class AppModel
     public string SelfLine => !_self.IsSetUp ? "This copy was built from source, so it doesn't look for updates."
         : IsCheckingItself ? "Looking for a newer version"
         : NewFeather is { } release ? $"You have {Version}. The update is {Files.Size(release.Size)}."
+        : _selfProblem is { } problem ? $"Couldn't look for a newer version. {problem}{(_selfChecked is { } last ? $" The last look was {FlightRow.Day(last)} at {last.ToLocalTime():HH:mm}." : "")}"
         : _selfChecked is { } at ? $"Nothing newer is out. Checked {FlightRow.Day(at)} at {at.ToLocalTime():HH:mm}."
         : ChecksSelf ? "Feather looks for a newer version when it starts and every hour." : "Feather only looks when you ask.";
 
@@ -222,8 +225,11 @@ public sealed partial class AppModel
         IsCheckingItself = true;
         try
         {
-            NewFeather = await _self.Newer(asked ? TimeSpan.Zero : TimeSpan.FromMinutes(10));
-            _selfChecked = DateTime.UtcNow;
+            var newest = await _self.Look(asked ? TimeSpan.Zero : TimeSpan.FromMinutes(10));
+            // An older answer can still know of a newer version, but it can't say that there is none.
+            (_selfChecked, _selfProblem) = (newest.At, newest.Problem);
+            NewFeather = newest.Release is { } found && _self.IsNewer(found) ? found : null;
+            if (asked && NewFeather is null && newest.Problem is { } why) Say(why, failed: true);
             if (NewFeather is not { } release || _state.ToldVersion == release.Version) return;
             _state.ToldVersion = release.Version;
             _state.Save(_env);
@@ -232,10 +238,12 @@ public sealed partial class AppModel
         }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            if (asked) Say(Explain(e), failed: true); // Otherwise it's tried again later.
+            _selfProblem = Explain(e);
+            if (asked) Say(_selfProblem, failed: true);
         }
         finally
         {
+            _selfWatch.Interval = _selfProblem is null ? Usually : Sooner; // A lost connection is usually back before the hour is over.
             IsCheckingItself = false;
         }
     }
@@ -249,7 +257,7 @@ public sealed partial class AppModel
     /// <summary>Shows what this version brought.</summary>
     public Task ShowNews() => Try(async () =>
     {
-        if (await _self.Newest(TimeSpan.FromDays(1)) is { } release && release.Version == Version) await Ask(new FeatherSheet(release, this, isNew: false));
+        if ((await _self.Look(TimeSpan.FromDays(1))).Release is { } release && release.Version == Version) await Ask(new FeatherSheet(release, this, isNew: false));
         else OpenPage(_self.Page + "/releases");
     });
 

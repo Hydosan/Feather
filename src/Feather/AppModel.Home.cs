@@ -27,7 +27,7 @@ public sealed partial class AppModel
         Raise(nameof(ActivePreset));
         // The mod's own picture first, then a picture you took yourself. Otherwise it's the plain feather.
         // With no mods at all it's one to start with, in its makers' picture, with their name on it.
-        var lead = Addons.Count == 0 ? _homePicks.FirstOrDefault(p => p.Large is not null) : null;
+        var lead = Addons.Count == 0 ? _homePicks.FirstOrDefault(p => p.IsSharp) : null;
         var file = (_heroRow is { } row ? PictureFor(row.Addon) : null) ?? Shots.FirstOrDefault()?.File ?? lead?.Own?.Picture;
         HeroCredit = file is not null && file == lead?.Own?.Picture ? $"{lead.Name} by {lead.Pick.By}" : null;
         Raise(nameof(ShowsFirstMods));
@@ -128,7 +128,7 @@ public sealed partial class AppModel
     // --- Something to start with ---
 
     /// <summary>A few recommended mods with their own pictures, for people who have none yet.</summary>
-    public IReadOnlyList<PickRow> HomePicks => [.. _homePicks.Where(p => p.Picture is not null).OrderByDescending(p => p.Large is not null).ThenByDescending(p => IsPhoto(p.Picture)).Take(4)];
+    public IReadOnlyList<PickRow> HomePicks => [.. _homePicks.Where(p => p.Picture is not null).OrderByDescending(p => p.IsSharp).ThenByDescending(p => IsPhoto(p.Picture)).Take(4)];
     /// <summary>Square pictures are usually logos.</summary>
     private static bool IsPhoto(ImageSource? picture) => picture is not null && picture.Width > picture.Height * 1.25;
     private List<PickRow> _homePicks = [];

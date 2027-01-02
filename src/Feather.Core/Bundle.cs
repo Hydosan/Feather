@@ -40,6 +40,8 @@ public sealed class Bundle
             using var text = entry.Open();
             var bundle = JsonSerializer.Deserialize<Bundle>(text, Feather.Core.State.Json) ?? throw new InvalidDataException();
             if (bundle.Format != 1) throw new NotSupportedException();
+            (bundle.State, bundle.Graphics) = ((bundle.State ?? new()).Whole(), bundle.Graphics ?? []);
+            bundle.Mods = [.. (bundle.Mods ?? []).Where(m => m is { Id: not null, Title: not null }).Take(20_000)];
             return bundle;
         }
         catch (Exception e) when (e is InvalidDataException or JsonException)
@@ -59,20 +61,43 @@ public sealed class Bundle
     public State For(State here)
     {
         var state = State;
+        // Only asking whether something is there already contacts the other computer a network path names.
+        static bool IsHere(string? path) => path is not null && Path.IsPathFullyQualified(path) && !path.Replace('/', '\\').StartsWith(@"\\");
         static bool IsPage(string? page) => Uri.TryCreate(page, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http";
         foreach (var choice in state.Mods.Values.Where(c => c.Page is not null && !IsPage(c.Page))) choice.Page = null;
         foreach (var (id, tool) in state.Tools.ToList())
         {
             if (tool.Path is null) continue;
-            if (!File.Exists(tool.Path)) state.Tools.Remove(id);
+            if (!IsHere(tool.Path) || !File.Exists(tool.Path)) state.Tools.Remove(id);
             else tool.Starts = false;
+        }
+        foreach (var (id, linked) in state.LinkedTools.ToList())
+        {
+            if (here.LinkedTools.GetValueOrDefault(id) is { } mine)
+            {
+                state.LinkedTools[id] = mine;
+                continue;
+            }
+            if (id != Feather.Core.Tools.IdFor(linked.Repo) || GitHub.RepoOf($"https://github.com/{linked.Repo}") != linked.Repo)
+            {
+                state.LinkedTools.Remove(id);
+                state.Tools.Remove(id);
+                continue;
+            }
+            // Which program that is gets found out again, once it's installed here.
+            (linked.InstalledName, linked.Before, linked.Release, linked.Program) = ("", null, null, null);
+            if (state.Tools.GetValueOrDefault(id) is { } follows) follows.Starts = false;
         }
         foreach (var (mod, name) in state.Pictures.ToList())
             if (!Paths.SafeName(name) || !IsPicture(name)) state.Pictures.Remove(mod);
         (state.CustomConfig, state.PackagesPath, state.LibraryPath, state.Elsewhere) = (here.CustomConfig, here.PackagesPath, here.LibraryPath, here.Elsewhere);
         foreach (var (id, program) in state.Studios.ToList())
-            if (!File.Exists(program)) state.Studios.Remove(id);
-        if (!Directory.Exists(state.DownloadFolder)) state.DownloadFolder = here.DownloadFolder;
+        {
+            if (here.Studios.GetValueOrDefault(id) == program) continue;
+            if (!IsHere(program) || !File.Exists(program)) state.Studios.Remove(id);
+            else if (state.Tools.GetValueOrDefault(id) is { } follows) follows.Starts = false;
+        }
+        if (!IsHere(state.DownloadFolder) || !Directory.Exists(state.DownloadFolder)) state.DownloadFolder = here.DownloadFolder;
         (state.DriverVersion, state.DriverSince, state.Hunt, state.IsSetUp) = (here.DriverVersion, here.DriverSince, null, true);
         state.Parked = null;
         return state;

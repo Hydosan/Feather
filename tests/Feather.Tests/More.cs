@@ -256,17 +256,22 @@ internal static class More
             var folder = Path.Combine(f.Env.Data, "releases");
             Directory.CreateDirectory(folder);
             string Answer(string tag, string file) => $$"""{"tag_name":"{{tag}}","published_at":"2027-01-02T00:00:00Z","assets":[{"name":"{{file}}","browser_download_url":"https://github.com/some/feather/releases/download/{{tag}}/{{file}}","size":5,"digest":"sha256:ab"}]}""";
-            SelfUpdate At(string version, string? repo = "some/feather") => new(f.Env, new GitHub(f.Env), repo, version);
+            Release? At(string version, string? repo = "some/feather")
+            {
+                var self = new SelfUpdate(f.Env, new GitHub(f.Env), repo, version);
+                return self.Look().Result.Release is { } newest && self.IsNewer(newest) ? newest : null;
+            }
+            OnlyThisPc.Answers["https://github.com/some/feather/releases/latest/download/feather.json"] = _ => new(System.Net.HttpStatusCode.NotFound);
             var kept = Path.Combine(folder, "some-feather.json");
             File.WriteAllText(kept, Answer("v0.4.0", "Feather-Setup.exe"));
-            Check.Equal("0.4.0", At("0.3.0").Newer().Result?.Version.TrimStart('v'));
-            Check.True(At("0.4.0").Newer().Result is null, "the same version");
-            Check.True(At("0.10.0").Newer().Result is null, "an older version");
-            Check.True(At("0.3.0", null).Newer().Result is null, "no project to look in");
+            Check.Equal("0.4.0", At("0.3.0")?.Version.TrimStart('v'));
+            Check.True(At("0.4.0") is null, "the same version");
+            Check.True(At("0.10.0") is null, "an older version");
+            Check.True(At("0.3.0", null) is null, "no project to look in");
             File.WriteAllText(kept, Answer("v0.4.0", "Something-Else.exe"));
-            Check.True(At("0.3.0").Newer().Result is null, "another file");
+            Check.True(At("0.3.0") is null, "another file");
             File.WriteAllText(kept, "{}");
-            Check.True(At("0.3.0").Newer().Result is null, "no releases yet");
+            Check.True(At("0.3.0") is null, "no releases yet");
         }),
 
         ("picks: a mod's own picture is read from a released zip without fetching the rest", f =>
@@ -560,6 +565,7 @@ internal static class More
         public string Address { get; }
         public byte[] All { get; set; } = [];
         public long Sent { get; set; }
+        public List<string> Encodings { get; } = [];
 
         public Ranged()
         {
@@ -580,6 +586,7 @@ internal static class More
                 var range = System.Text.RegularExpressions.Regex.Match(c.Request.Headers["Range"] ?? "", @"^bytes=(\d+)-(\d+)$");
                 var part = range.Success ? All[int.Parse(range.Groups[1].Value)..Math.Min(All.Length, int.Parse(range.Groups[2].Value) + 1)] : All;
                 Sent += part.Length;
+                Encodings.Add(c.Request.Headers["Accept-Encoding"] ?? "");
                 (c.Response.StatusCode, c.Response.ContentLength64) = (range.Success ? 206 : 200, part.Length);
                 await c.Response.OutputStream.WriteAsync(part);
                 c.Response.Close();

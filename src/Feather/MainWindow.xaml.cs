@@ -39,6 +39,8 @@ public partial class MainWindow : Window
             e.Handled = true;
         };
         SizeChanged += (_, _) => Scale();
+        DpiChanged += (_, e) => Pictures.FitTo(Zoom * e.NewDpi.DpiScaleX);
+        SourceInitialized += (_, _) => Pictures.FitTo(Zoom * VisualTreeHelper.GetDpi(this).DpiScaleX);
         Activated += (_, _) => _model.CameBack();
         Strip.Height = _model.Jobs.Count * JobHeight; // Loading may already have had something to say.
         _model.Jobs.CollectionChanged += (_, _) => Strip.To(HeightProperty, _model.Jobs.Count * JobHeight, 220, Strip.ActualHeight);
@@ -77,6 +79,7 @@ public partial class MainWindow : Window
         Zoom = scale;
         Stage.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
         Chrome.CaptionHeight = 48 * scale;
+        Pictures.FitTo(scale * VisualTreeHelper.GetDpi(this).DpiScaleX);
         Browse.Zoom = scale;
     }
 
@@ -264,6 +267,7 @@ public partial class MainWindow : Window
 
     private string[] _hovering = [];
     private DropRow? _hint;
+    private AnimationClock? _march;
     private CancellationTokenSource? _look;
     private Task<IReadOnlyList<Inspection>>? _looking;
     private bool _mayHaveLeft;
@@ -311,7 +315,7 @@ public partial class MainWindow : Window
         DropHint.Visibility = Visibility.Visible;
         DropHint.To(OpacityProperty, 1, 140);
         foreach (var way in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) DropScale.To(way, 1, 220, 0.96);
-        if (Motion.Enabled) DropFrame.BeginAnimation(Shape.StrokeDashOffsetProperty, new DoubleAnimation(0, -10, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = RepeatBehavior.Forever });
+        if (Motion.Enabled) _march ??= DropFrame.Endlessly(Shape.StrokeDashOffsetProperty, new DoubleAnimation(0, -10, TimeSpan.FromSeconds(0.9)));
 
         if (_model.Sheet is not (null or SettingsSheet)) hint.Refuse("Close what's open first, then drag it in again.");
         else if (PictureFor(paths) is { } row)
@@ -342,6 +346,8 @@ public partial class MainWindow : Window
         if (_hint is not null) return;
         DropHint.Visibility = Visibility.Collapsed;
         DropFrame.BeginAnimation(Shape.StrokeDashOffsetProperty, null);
+        _march.End();
+        _march = null;
     }
 
     private async Task LetGo(string[] paths)

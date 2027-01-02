@@ -40,8 +40,17 @@ dotnet run --project src\Feather -- --root C:\Temp\sim --probe C:\Temp\pictures 
 | `design` | Every section of Settings |
 | `motion` | What slides, fades, counts and fills up. It looks at GitHub for the recommended mods |
 | `looks` | Every page at two window sizes. Add `--scale 1.3` for larger text or `--theme Contrast` |
+| `speed` | Measures the start, memory, scrolling, searching and what Feather does when nobody uses it |
 
-Parts can run side by side when each has its own `--root`, `--data` and `--probe` folder.
+Parts can run side by side when each has its own `--root`, `--data` and `--probe` folder. `speed` should run alone, in an optimised build and with many mods:
+
+```powershell
+dotnet run --project tests\Feather.Tests -- --make C:\Temp\many 1200 large
+dotnet build src\Feather -c Speed -p:Optimize=true "-p:DefineConstants=DEBUG%3BTRACE"
+src\Feather\bin\Speed\net10.0-windows\Feather.exe --root C:\Temp\many --probe C:\Temp\speed --part speed
+```
+
+With 1,200 mods of 400 files each and large pictures, Feather 0.4.2 on one desktop PC is open in 1.6 seconds, holds 190 MB at first and 450 MB after scrolling past all of them, and uses less than 1% of one processor core while nothing happens.
 
 ## Setup program
 
@@ -52,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File setup\check.ps1 -Folder C:\Temp\setup-c
 
 Without a window: `/quiet`, with `"/to:folder"`, `/desktop`, `/nostartmenu` and `/startup` as needed. What isn't named stays as it was. `check.ps1` also presses the setup window's real buttons, in test folders and with the window off the screen.
 
-`build.ps1 -Repo owner/name` decides where Feather looks for its own updates. A release there needs a tag such as `v0.4.0`, a file named `Feather-Setup.exe`, and a few lines on what's new, which Feather shows before updating. Feather only runs the file when it matches the checksum GitHub publishes.
+`build.ps1 -Repo owner/name` decides where Feather looks for its own updates. A release there needs a tag such as `v0.4.2` and two files: `Feather-Setup.exe`, and the `feather.json` that `build.ps1 -Notes notes.md` writes beside it. That small file holds the version, the size, the checksum and what's new, which Feather shows before updating. Files don't count towards GitHub's 60 lookups an hour, and its lists do. For a release without it, Feather asks GitHub's list instead. Either way it only runs the setup program when that matches the checksum.
 
 ## Limits to keep
 

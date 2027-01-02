@@ -16,6 +16,23 @@ public sealed class FillButton : Button
     private static readonly DependencyProperty ToProperty = DependencyProperty.Register("To", typeof(double), typeof(FillButton), new PropertyMetadata(1.0, (d, _) => ((FillButton)d).Cut()));
     private FrameworkElement? _fill;
     private bool _sweeps;
+    private AnimationClock[] _ways = [];
+
+    public FillButton() => IsVisibleChanged += (_, _) =>
+    {
+        if (!IsBusy) return;
+        // A sweep has no end, and one that nobody sees would keep the whole window drawing.
+        _sweeps = false;
+        if (!IsVisible) foreach (var way in new[] { FromProperty, ToProperty }) BeginAnimation(way, null);
+        else Refill();
+        if (!IsVisible) Rest();
+    };
+
+    private void Rest()
+    {
+        foreach (var way in _ways) way.End();
+        _ways = [];
+    }
 
     /// <summary>0 to 1, or below 0 when nobody knows how long it takes.</summary>
     public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
@@ -42,21 +59,24 @@ public sealed class FillButton : Button
             // Empties first, so it's clear that something began.
             this.To(FromProperty, 0, 0);
             this.To(ToProperty, 0, 160, 1);
+            Rest();
             Refill();
             return;
         }
         this.To(FromProperty, 0, 160);
         this.To(ToProperty, 1, 260);
+        Rest();
     }
 
     private void Refill()
     {
-        if (!IsBusy) return;
+        if (!IsBusy || !IsVisible) return;
         if (Progress >= 0)
         {
             if (_sweeps) this.To(FromProperty, 0, 120);
             _sweeps = false;
             this.To(ToProperty, Math.Clamp(Progress, 0, 1), 260);
+            Rest();
             return;
         }
         if (_sweeps) return;
@@ -68,12 +88,11 @@ public sealed class FillButton : Button
         }
         DoubleAnimationUsingKeyFrames Way(double from, double to) => new()
         {
-            RepeatBehavior = RepeatBehavior.Forever,
             Duration = TimeSpan.FromSeconds(1.5),
             KeyFrames = { new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)), new EasingDoubleKeyFrame(0, KeyTime.FromPercent(from)), new EasingDoubleKeyFrame(1, KeyTime.FromPercent(to), new SineEase { EasingMode = EasingMode.EaseInOut }), new LinearDoubleKeyFrame(1, KeyTime.FromPercent(1)) },
         };
-        BeginAnimation(FromProperty, Way(0.3, 1));
-        BeginAnimation(ToProperty, Way(0, 0.7));
+        Rest();
+        _ways = [this.Endlessly(FromProperty, Way(0.3, 1)), this.Endlessly(ToProperty, Way(0, 0.7))];
     }
 
     private void Cut()

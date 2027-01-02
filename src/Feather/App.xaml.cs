@@ -71,13 +71,15 @@ public partial class App : Application
         _look = Option("--theme") switch { "Day" => Look.Light, "Night" => Look.Dark, _ => State.Load(env).Look };
         Resources.MergedDictionaries.Add(Colours());
         Resources.MergedDictionaries.Add(Dictionary("Controls"));
-        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.Invoke(WindowsChanged);
+        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(WindowsChanged);
         // Signing out must not be held up by a window that would rather stay by the clock.
         SessionEnding += (_, _) => _quitting = true;
         DispatcherUnhandledException += (_, error) =>
         {
             Directory.CreateDirectory(env.Data);
             var log = Path.Combine(env.Data, "errors.log");
+            // The same error again and again shouldn't fill the drive.
+            if (new FileInfo(log) is { Exists: true, Length: > 1 << 20 }) File.Move(log, log + ".old", overwrite: true);
             File.AppendAllText(log, $"{DateTime.Now:s} {error.Exception}\n\n");
             if (MainWindow is not Feather.MainWindow { IsLoaded: true })
             {
@@ -191,9 +193,20 @@ public partial class App : Application
         if (Model.TellsByClock && Current.MainWindow is not { IsVisible: true }) ((App)Current)._tray?.Tell(title, text, clicked);
     }
 
-    public static void WentAway()
+    public static async void WentAway()
     {
         if (Model.NeedsTold()) ((App)Current)._tray?.Tell("Feather is still here", "It opens and closes your tools with the sim. Click the feather by the clock to come back, or right-click it to close.");
+        await Task.Delay(3000);
+        if (!IsShown) Settle();
+    }
+
+    /// <summary>Gives back the memory that only the window needed. It may be by the clock for the rest of the day.</summary>
+    internal static void Settle()
+    {
+        Pictures.Forget();
+        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Aggressive, true, true);
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -291,12 +304,18 @@ public partial class App : Application
         LookChanged?.Invoke();
     }
 
+    private static (bool, bool, bool, Color, Color, Color) Seen() => (IsLight, IsContrast, TaskbarIsLight, SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.HighlightColor);
+    private (bool, bool, bool, Color, Color, Color) _seen = Seen();
+
     private void WindowsChanged()
     {
+        Model?.TextSizeMayHaveChanged();
+        // Windows also says so when the wallpaper or the clock changes, often several times in a row.
+        if (_seen == Seen()) return;
+        _seen = Seen();
         Recolour();
         if (MainWindow is { } open) UseIcon(open);
         _tray?.UseLook();
-        Model?.TextSizeMayHaveChanged();
     }
 
     private static ResourceDictionary Colours() => IsContrast ? HighContrast() : Dictionary(IsLight ? "Day" : "Night");

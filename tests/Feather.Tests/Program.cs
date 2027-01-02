@@ -11,6 +11,11 @@ if (args is ["--make", var plain, var count])
     TestSim.CreatePlain(plain, int.Parse(count));
     return 0;
 }
+if (args is ["--make", var heavy, var number, "large"])
+{
+    TestSim.CreatePlain(heavy, int.Parse(number), large: true);
+    return 0;
+}
 if (args is ["--link", var pipe])
 {
     using var end = new CancellationTokenSource(TimeSpan.FromSeconds(90));
@@ -25,6 +30,7 @@ if (args is ["--make", var folder])
 
 // Answers come from files or a server on this PC. A test that asks the real GitHub would fail on some days and not on others.
 GitHub.Http = new HttpClient(new OnlyThisPc());
+(GitHub.Patience, GitHub.Breath) = (TimeSpan.FromSeconds(1.5), TimeSpan.FromMilliseconds(5));
 
 var tests = new (string Name, Action<Fixture> Run)[]
 {
@@ -574,6 +580,7 @@ var tests = new (string Name, Action<Fixture> Run)[]
     ("state: survives a damaged file", f =>
     {
         var file = Path.Combine(f.Env.Data, "state.json");
+        foreach (var old in Directory.EnumerateFiles(f.Env.Data, "state.json*")) File.Delete(old);
         File.WriteAllText(file, "{ nope");
         Check.Equal(0, State.Load(f.Env).Presets.Count);
         Check.True(File.Exists(file + ".unreadable"));
@@ -583,15 +590,16 @@ var tests = new (string Name, Action<Fixture> Run)[]
 var filter = args.FirstOrDefault() ?? "";
 var failed = 0;
 var clock = Stopwatch.StartNew();
-var selected = tests.Concat(More.Tests).Concat(LinkTests.All).Where(t => t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+var selected = tests.Concat(More.Tests).Concat(LinkTests.All).Concat(SafetyTests.All).Where(t => t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
 // Each test has its own folder, so they can run side by side.
 Parallel.ForEach(selected, new ParallelOptions { MaxDegreeOfParallelism = 8 }, test =>
 {
     using var fixture = new Fixture();
     try
     {
+        var took = Stopwatch.StartNew();
         test.Run(fixture);
-        Console.WriteLine($"ok    {test.Name}");
+        Console.WriteLine($"ok    {test.Name}{(took.Elapsed.TotalSeconds > 2 ? $" ({took.Elapsed.TotalSeconds:0.0} s)" : "")}");
     }
     catch (Exception e)
     {

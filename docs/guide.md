@@ -91,7 +91,7 @@ Choose Smoother, Balanced or Sharper, check the list, and apply. **I prefer my o
 | Get mods | Downloads and ads |
 | Look | Light or dark, text size, colours from pictures |
 | Starting | The first page, staying by the clock, desktop shortcuts for presets |
-| Backup | Save or restore everything Feather knows, in one file |
+| Backup | Save or restore everything Feather knows, in one file. Restoring never makes a program start by itself |
 | About Feather | Its version and updates, and the keys |
 
 Feather follows Windows' high contrast themes by itself.

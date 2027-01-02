@@ -33,9 +33,16 @@ internal static partial class Probe
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
             var path = request.RequestUri!.AbsolutePath;
+            // The way GitHub says it: none left, and when there are more.
+            static HttpResponseMessage Limit(HttpResponseMessage no)
+            {
+                no.Headers.Add("x-ratelimit-remaining", "0");
+                no.Headers.Add("x-ratelimit-reset", DateTimeOffset.UtcNow.AddMinutes(25).ToUnixTimeSeconds().ToString());
+                return no;
+            }
             HttpResponseMessage Say(HttpStatusCode code, HttpContent? content = null) => new(code) { RequestMessage = request, Content = content ?? new StringContent("") };
             if (request.RequestUri.Host == "api.github.com")
-                return Task.FromResult(IsLimited ? Say(HttpStatusCode.Forbidden) : Answers.TryGetValue(path, out var answer) ? Say(HttpStatusCode.OK, new StringContent(answer)) : Say(HttpStatusCode.NotFound));
+                return Task.FromResult(IsLimited ? Limit(Say(HttpStatusCode.Forbidden)) : Answers.TryGetValue(path, out var answer) ? Say(HttpStatusCode.OK, new StringContent(answer)) : Say(HttpStatusCode.NotFound));
             if (!Files.TryGetValue(path, out var file)) return Task.FromResult(Say(HttpStatusCode.NotFound));
             if (request.Headers.Range?.Ranges.FirstOrDefault() is not { From: { } from, To: { } to }) return Task.FromResult(Say(HttpStatusCode.OK, new ByteArrayContent(file)));
             return Task.FromResult(Say(HttpStatusCode.PartialContent, new ByteArrayContent(file[(int)from..(int)Math.Min(file.Length, to + 1)])));
@@ -187,7 +194,8 @@ internal static partial class Probe
             _ = model.PasteLink(forTools: true);
             sheet = await kit.Asked<LinkSheet>();
             await Until(() => sheet.Problem is not null, 40);
-            kit.Check($"GitHub's limit is explained ({sheet.Problem})", sheet.Problem?.Contains("limiting") == true);
+            kit.Check($"GitHub's limit is explained ({sheet.Problem})", sheet.Problem?.Contains($"after {DateTime.Now.AddMinutes(26):HH:}") == true);
+            await kit.Shot("link-limit", 300);
             sheet.Result.TrySetResult(false);
             link = "just some text";
             await Until(() => model.Sheet is null, 20);

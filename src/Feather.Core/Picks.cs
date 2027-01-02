@@ -102,12 +102,13 @@ public sealed partial class Picks(Env env, GitHub github)
     private async Task<bool> HoldsMod(string repo, Release release, CancellationToken cancel)
     {
         var file = Path.Combine(env.Data, "releases", "mods.json");
-        var known = File.Exists(file) ? JsonSerializer.Deserialize<Dictionary<string, bool>>(await File.ReadAllTextAsync(file, cancel)) ?? [] : [];
+        var known = new Dictionary<string, bool>();
+        try { if (File.Exists(file)) known = JsonSerializer.Deserialize<Dictionary<string, bool>>(await File.ReadAllTextAsync(file, cancel)) ?? []; }
+        catch (JsonException) { /* It was cut off, so they're looked at again. */ }
         var key = $"{repo} {release.Version} {release.File}";
         if (known.TryGetValue(key, out var holds)) return holds;
         known[key] = holds = await Opens(release, cancel);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(known), cancel);
+        Files.Save(file, JsonSerializer.Serialize(known));
         return holds;
     }
 
@@ -164,9 +165,10 @@ public sealed partial class Picks(Env env, GitHub github)
             if (File.Exists(saved) && File.GetLastWriteTimeUtc(saved) > DateTime.UtcNow.AddDays(-7)) readme = await File.ReadAllTextAsync(saved, cancel);
             else if (pick.Repo is not null)
             {
-                using var page = await GitHub.Http.GetAsync($"https://raw.githubusercontent.com/{pick.Repo}/HEAD/README.md", cancel);
-                if (page.IsSuccessStatusCode) readme = await page.Content.ReadAsStringAsync(cancel);
-                await File.WriteAllTextAsync(saved, readme, cancel);
+                using var page = await GitHub.Http.GetAsync($"https://raw.githubusercontent.com/{pick.Repo}/HEAD/README.md", HttpCompletionOption.ResponseHeadersRead, cancel);
+                // The beginning is enough, and some go on for megabytes.
+                if (page.IsSuccessStatusCode) readme = System.Text.Encoding.UTF8.GetString(await GitHub.ReadUpTo(page.Content, 100_000, takesPart: true, cancel) ?? []);
+                if (page.IsSuccessStatusCode || page.StatusCode == System.Net.HttpStatusCode.NotFound) Files.Save(saved, readme);
             }
             if (!File.Exists(file))
             {
@@ -179,8 +181,8 @@ public sealed partial class Picks(Env env, GitHub github)
                     // Before settling for a logo, look at the picture inside the mod itself.
                     if (logo && url == urls[^1] && await Inside(pick, file, isPicture, cancel)) break;
                     using var response = await GitHub.Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel);
-                    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 12 << 20) continue;
-                    await File.WriteAllBytesAsync(file, await response.Content.ReadAsByteArrayAsync(cancel), cancel);
+                    if (!response.IsSuccessStatusCode || await GitHub.ReadUpTo(response.Content, 12 << 20, cancel: cancel) is not { } bytes) continue;
+                    await File.WriteAllBytesAsync(file, bytes, cancel);
                     if (isPicture(file) || logo && url == urls[^1]) break;
                     File.Delete(file);
                 }
@@ -212,7 +214,7 @@ public sealed partial class Picks(Env env, GitHub github)
     public static (string? Title, string? What) Words(string readme)
     {
         string? title = null, first = null;
-        var text = Hidden().Replace(readme, "");
+        var text = Regex.Replace(readme, Hidden, "", RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
         foreach (var line in text.Split('\n').Select(l => l.Trim()))
         {
             var heading = line.StartsWith('#') || line.StartsWith("<h1", StringComparison.OrdinalIgnoreCase);
@@ -255,7 +257,7 @@ public sealed partial class Picks(Env env, GitHub github)
     [GeneratedRegex(@"[-_]+")]
     private static partial Regex Separators();
 
-    [GeneratedRegex(@"!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img[^>]+src\s*=\s*[""']([^""']+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"!\[[^\[\]]*\]\(\s*<?([^)\s>]+)|<img[^<>]+src\s*=\s*[""']([^""']+)", RegexOptions.IgnoreCase)]
     private static partial Regex PictureLink();
 
     [GeneratedRegex(@"\.svg|badge|shields\.io|/workflows/|logo|icon|banner_small|contrib\.rocks|discord", RegexOptions.IgnoreCase)]
@@ -264,14 +266,14 @@ public sealed partial class Picks(Env env, GitHub github)
     [GeneratedRegex(@"^https://github\.com/([^/]+/[^/]+)/(?:blob|raw)/")]
     private static partial Regex BlobLink();
 
-    [GeneratedRegex(@"<!--.*?-->|```.*?```|<(style|script|details|table)\b.*?</\1>", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
-    private static partial Regex Hidden();
+    // Anyone can write a front page, so these are written in a way that no text can make slow.
+    private const string Hidden = "<!--.*?-->|```.*?```|<style\\b.*?</style>|<script\\b.*?</script>|<details\\b.*?</details>|<table\\b.*?</table>";
 
     // Pictures go entirely, and links keep their words.
-    [GeneratedRegex(@"!\[[^\]]*\]\([^)]*\)|<[^>]+>|\*\*|__|`|\[\]\([^)]*\)")]
+    [GeneratedRegex(@"!\[[^\[\]]*\]\([^()]*\)|<[^<>]+>|\*\*|__|`|\[\]\([^()]*\)")]
     private static partial Regex Markup();
 
-    [GeneratedRegex(@"(?<!!)\[([^\[\]]+)\]\([^)]*\)")]
+    [GeneratedRegex(@"(?<!!)\[([^\[\]]+)\]\([^()]*\)")]
     private static partial Regex Links();
 
     // Prefers a sentence that says what it is over one about updating or thanks.

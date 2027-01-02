@@ -31,6 +31,6 @@ public partial class SplashWindow : Window
         if (text == Status.Text) return;
         Status.Text = text;
         // Loading can be over in a blink. This keeps each step readable instead of a flicker.
-        if (Motion.Enabled) await Task.Delay(180);
+        if (Motion.Enabled) await Task.Delay(110);
     }
 }

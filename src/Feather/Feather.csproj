@@ -12,7 +12,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Feather</AssemblyName>
     <RootNamespace>Feather</RootNamespace>
-    <Version>0.4.1</Version>
+    <Version>0.4.2</Version>
     <Product>Feather</Product>
     <Description>Content manager and launcher for Microsoft Flight Simulator 2024</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>

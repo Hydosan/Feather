@@ -202,6 +202,7 @@ public sealed partial class Tools(Env env, GitHub github)
             await Install(linked, await Latest(tool, cancel), progress, cancel);
             return;
         }
+        if (tool.Kind == ToolKind.Portable && PortableProgram(tool) is { } open && Companions.IsRunning(open)) throw new IOException($"{tool.Name} is open. Close it, then try again.");
         var release = await Latest(tool, cancel);
         var folder = Path.Combine(env.Data, "downloads", tool.Id);
         Directory.CreateDirectory(folder);
@@ -210,22 +211,41 @@ public sealed partial class Tools(Env env, GitHub github)
 
         if (tool.Kind == ToolKind.Setup)
         {
-            Open(file);
+            FromTheWeb(file, release.Url);
+            Opens(file);
             return;
         }
 
-        var target = tool.Kind == ToolKind.Portable ? FolderFor(tool) : Path.Combine(folder, "unpacked");
-        if (Directory.Exists(target)) Files.DeleteTree(target);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        // ExtractToDirectory refuses entries that would land outside the folder.
-        await System.IO.Compression.ZipFile.ExtractToDirectoryAsync(file, target, cancel);
+        var unpacked = Path.Combine(folder, "unpacked");
+        if (Directory.Exists(unpacked)) Files.DeleteTree(unpacked);
+        await Files.Unzip(file, unpacked, cancel);
         File.Delete(file);
-        var program = tool.Kind == ToolKind.Portable
-            ? PortableProgram(tool)
-            : Directory.EnumerateFiles(target, "*", Files.Walk).FirstOrDefault(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".msi");
+        var program = Directory.EnumerateFiles(unpacked, "*", Files.Walk).FirstOrDefault(f => tool.Kind == ToolKind.Portable
+            ? Path.GetFileName(f).Equals(tool.Program, StringComparison.OrdinalIgnoreCase)
+            : Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".msi");
         if (program is null) throw new InvalidDataException($"The {tool.Name} download doesn't contain the program it should.");
-        if (tool.Kind == ToolKind.ZippedSetup) Open(program);
+        foreach (var each in Programs(unpacked)) FromTheWeb(each, release.Url);
+        if (tool.Kind == ToolKind.ZippedSetup)
+        {
+            Opens(program);
+            return;
+        }
+        // The new program goes where the old one is. What the tool keeps beside itself, such as its settings, stays.
+        var (root, target) = (Inner(unpacked), FolderFor(tool));
+        var place = Path.DirectorySeparatorChar + Path.GetRelativePath(root, program);
+        if (PortableProgram(tool) is { } old && Paths.Inside(target, old) && old.EndsWith(place, StringComparison.OrdinalIgnoreCase)) target = old[..^place.Length];
+        await Task.Run(() => Files.Overlay(root, target), cancel);
+        Files.DeleteTree(unpacked);
     }
+
+    /// <summary>Many zips have one folder with the version in its name around everything.</summary>
+    private static string Inner(string folder)
+    {
+        while (Directory.GetFileSystemEntries(folder) is [var only] && Directory.Exists(only)) folder = only;
+        return folder;
+    }
+
+    private static IEnumerable<string> Programs(string folder) => Directory.EnumerateFiles(folder, "*", Files.Walk).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".msi").ToList();
 
     /// <summary>Opens a setup program. A test only notes which.</summary>
     public Action<string> Opens { get; init; } = Open;
@@ -255,9 +275,9 @@ public sealed partial class Tools(Env env, GitHub github)
             var setup = file;
             if (tool.Kind == ToolKind.ZippedSetup)
             {
-                await System.IO.Compression.ZipFile.ExtractToDirectoryAsync(file, unpacked, overwriteFiles: true, cancel);
+                await Files.Unzip(file, unpacked, cancel);
                 File.Delete(file);
-                var programs = Directory.EnumerateFiles(unpacked, "*", Files.Walk).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".msi").OrderByDescending(f => Links.SetupName().IsMatch(Path.GetFileName(f))).ThenByDescending(f => f.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)).ToList();
+                var programs = Programs(unpacked).OrderByDescending(f => Links.SetupName().IsMatch(Path.GetFileName(f))).ThenByDescending(f => f.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)).ToList();
                 setup = programs.FirstOrDefault() ?? throw new InvalidDataException($"The {tool.Name} download doesn't contain a setup program.");
             }
             if (tool.InstalledName.Length == 0) tool.Before = [.. Apps().Select(a => a.Name).Distinct()];
@@ -269,17 +289,9 @@ public sealed partial class Tools(Env env, GitHub github)
         Directory.CreateDirectory(target);
         if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
-            await System.IO.Compression.ZipFile.ExtractToDirectoryAsync(file, unpacked, overwriteFiles: true, cancel);
+            await Files.Unzip(file, unpacked, cancel);
             File.Delete(file);
-            // Many zips have one folder with the version in its name around everything.
-            var root = unpacked;
-            while (Directory.GetFileSystemEntries(root) is [var only] && Directory.Exists(only)) root = only;
-            foreach (var from in Directory.EnumerateFiles(root, "*", Files.Walk).ToList())
-            {
-                var to = Path.Combine(target, Path.GetRelativePath(root, from));
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                File.Move(from, to, overwrite: true);
-            }
+            await Task.Run(() => Files.Overlay(Inner(unpacked), target), cancel);
             Files.DeleteTree(unpacked);
             tool.Program = ProgramIn(target, tool.Name, tool.Repo.Split('/')[^1]) is { } found ? Path.GetFileName(found) : throw new InvalidDataException($"The {tool.Name} download doesn't contain a program.");
         }
@@ -290,7 +302,7 @@ public sealed partial class Tools(Env env, GitHub github)
             tool.Program = name + ".exe";
             File.Move(file, Path.Combine(target, tool.Program), overwrite: true);
         }
-        foreach (var program in Directory.EnumerateFiles(target, "*.exe", Files.Walk)) FromTheWeb(program, release.Url);
+        foreach (var program in Programs(target)) FromTheWeb(program, release.Url);
         tool.Release = release.Version;
     }
 
@@ -340,8 +352,8 @@ public sealed partial class Tools(Env env, GitHub github)
         if (File.Exists(file)) return file;
         try
         {
-            var bytes = await GitHub.Http.GetByteArrayAsync(tool.Icon is null ? $"https://github.com/{tool.Repo.Split('/')[0]}.png?size=160" : $"https://raw.githubusercontent.com/{tool.Repo}/HEAD/{tool.Icon}", cancel);
-            if (bytes.Length > 1 << 20) return null;
+            using var answer = await GitHub.Http.GetAsync(tool.Icon is null ? $"https://github.com/{tool.Repo.Split('/')[0]}.png?size=160" : $"https://raw.githubusercontent.com/{tool.Repo}/HEAD/{tool.Icon}", HttpCompletionOption.ResponseHeadersRead, cancel);
+            if (!answer.IsSuccessStatusCode || await GitHub.ReadUpTo(answer.Content, 1 << 20, cancel: cancel) is not { } bytes) return null;
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             await File.WriteAllBytesAsync(file, bytes, cancel);
             return file;

@@ -115,29 +115,36 @@ public sealed class AddonRow(Addon addon, AppModel model) : Observable
     public string? CheckResult { get; set => Set(ref field, value); }
 
     private string? _file;
-    private ImageSource? _picture;
+    private WeakReference<ImageSource>? _picture;
+    private bool _asked;
 
-    /// <summary>The mod's picture. Read in the background the first time it's shown.</summary>
+    /// <summary>The mod's picture. Read in the background when it's shown, and let go some time after the last place that shows it.</summary>
     public ImageSource? Picture
     {
         get
         {
             var file = model.PictureFor(Addon);
-            if (file != _file)
+            if (file != _file) (_file, _picture, _asked) = (file, null, false);
+            if (file is null) return null;
+            if (_picture is not null)
             {
-                (_file, _picture) = (file, null);
-                if (file is not null) _ = Load(file);
+                if (_picture.TryGetTarget(out var here)) return here;
+                (_picture, _asked) = (null, false);
             }
-            return _picture;
+            // One that can't be read isn't asked for again and again.
+            if (!_asked) _ = Load(file);
+            return null;
         }
     }
     public bool HasOwnPicture => model.HasOwnPicture(Addon);
 
     private async Task Load(string file)
     {
-        var picture = await Task.Run(() => Pictures.Read(file, 800));
-        if (file != _file) return;
-        _picture = picture;
+        _asked = true;
+        var picture = await Pictures.ReadSoon(file, Pictures.Card);
+        if (file != _file || picture is null) return;
+        Pictures.Keep(picture);
+        _picture = new(picture);
         Raise(nameof(Picture));
     }
 
@@ -173,27 +180,96 @@ public static partial class Pictures
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static partial bool DestroyIcon(nint icon);
 
+    // --- The ones that are kept ---
+
+    /// <summary>How wide a mod's picture is read, in pixels. Enough for a tile and for the panel beside the list.</summary>
+    public static int Card { get; private set; } = 480;
+    /// <param name="scale">How much larger than usual everything is drawn.</param>
+    public static void FitTo(double scale) => Card = (int)Math.Clamp(Math.Ceiling(scale * 3 - 0.01) * 160, 480, 960);
+
+    private const long Room = 64 << 20;
+    private static readonly Queue<(ImageSource Picture, long Bytes)> Kept = new();
+    private static long _held;
+
+    /// <summary>Holds on to the pictures read last, so scrolling back is instant, without a large library filling the memory.</summary>
+    public static void Keep(ImageSource picture)
+    {
+        var bytes = picture is BitmapSource bitmap ? 4L * bitmap.PixelWidth * bitmap.PixelHeight : 0;
+        Kept.Enqueue((picture, bytes));
+        _held += bytes;
+        while (_held > Room && Kept.TryDequeue(out var oldest)) _held -= oldest.Bytes;
+    }
+
+    /// <summary>Lets go of everything that isn't on screen, for when the window is put away.</summary>
+    public static void Forget()
+    {
+        Kept.Clear();
+        _held = 0;
+    }
+
+    // --- Reading ---
+
+    private static readonly Stack<Action> Waiting = new();
+    private static int _readers;
+
+    /// <summary>Reads a picture in the background, a few at a time. The last one asked for goes first, because that's the one being looked at.</summary>
+    public static Task<ImageSource?> ReadSoon(string file, int width)
+    {
+        var done = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (Waiting)
+        {
+            Waiting.Push(() => done.SetResult(Read(file, width)));
+            if (_readers >= 4) return done.Task;
+            _readers++;
+        }
+        _ = Task.Run(() =>
+        {
+            while (true)
+            {
+                Action? next;
+                lock (Waiting)
+                {
+                    if (!Waiting.TryPop(out next)) { _readers--; return; }
+                }
+                next();
+            }
+        });
+        return done.Task;
+    }
+
+    private const long MostBytes = 64 << 20, MostPixels = 200_000_000;
+
+    /// <summary>The size of a picture, without reading all of it. Null if it isn't one Feather can show.</summary>
+    public static System.Windows.Size? SizeOf(string file) => Open(file, (_, size) => (System.Windows.Size?)size);
+
     /// <summary>Reads a picture no wider than needed, without keeping the file open. Null if it can't be read.</summary>
-    public static ImageSource? Read(string file, int width)
+    public static ImageSource? Read(string file, int width) => Open<ImageSource>(file, (data, size) =>
+    {
+        data.Position = 0;
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        image.DecodePixelWidth = Math.Min(width, (int)size.Width);
+        image.StreamSource = data;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    });
+
+    private static T? Open<T>(string file, Func<Stream, System.Windows.Size, T?> use)
     {
         try
         {
-            using var data = new MemoryStream(File.ReadAllBytes(file));
-            var full = BitmapDecoder.Create(data, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0].PixelWidth;
-            data.Position = 0;
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            image.DecodePixelWidth = Math.Min(width, full);
-            image.StreamSource = data;
-            image.EndInit();
-            image.Freeze();
-            return image;
+            // Read straight from the file: a picture holds on to what it was read from, and that shouldn't be all of its bytes.
+            using var data = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            if (data.Length > MostBytes) return default;
+            var frame = BitmapDecoder.Create(data, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
+            return (long)frame.PixelWidth * frame.PixelHeight > MostPixels ? default : use(data, new(frame.PixelWidth, frame.PixelHeight));
         }
-        catch (Exception e) when (e is NotSupportedException or IOException or FileFormatException or UnauthorizedAccessException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException)
+        catch (Exception e) when (e is NotSupportedException or IOException or FileFormatException or UnauthorizedAccessException or ArgumentException or OverflowException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            return null;
+            return default;
         }
     }
 }
@@ -344,7 +420,9 @@ public sealed class PickRow(Pick pick, AppModel model) : Observable
     public string By => Pick.Note.Length > 0 ? $"{Pick.By}. {Pick.Note}" : Pick.By;
     public string What => Pick.What.Length > 0 ? Pick.What : Own?.What ?? "";
     public ImageSource? Picture { get; set => Set(ref field, value); }
-    /// <summary>The same picture for a large place, when it's sharp enough for one.</summary>
+    /// <summary>Its picture is sharp enough for a large place.</summary>
+    public bool IsSharp { get; set; }
+    /// <summary>The same picture for a large place, only while it has one.</summary>
     public ImageSource? Large { get; set => Set(ref field, value); }
     public bool IsBusy { get; set { if (Set(ref field, value)) Refresh(); } }
     /// <summary>How far the download is, or below 0 while that isn't known.</summary>

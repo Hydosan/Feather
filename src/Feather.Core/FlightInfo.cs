@@ -19,8 +19,7 @@ public sealed record FlightPlan(string Number, string Aircraft, Stop From, Stop 
 
     public void Save(Env env)
     {
-        Directory.CreateDirectory(env.Data);
-        File.WriteAllText(FileFor(env), JsonSerializer.Serialize(this));
+        Files.Save(FileFor(env), JsonSerializer.Serialize(this));
     }
 
     public static void Forget(Env env) => File.Delete(FileFor(env));

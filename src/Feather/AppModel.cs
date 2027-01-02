@@ -129,6 +129,8 @@ public sealed partial class AppModel : Observable
         _cleaner.Library = _library.Root;
         // Whatever was removed last time had its chance to come back.
         await Try(() => Locked(_library.ClearAside));
+        await Try(() => Locked(_library.Recover));
+        _ = Task.Run(() => Files.ClearOlder(Path.Combine(env.Data, "downloads"), TimeSpan.FromDays(2)));
         _tuner = _install?.ConfigPath is null ? null : new Tuner(env, _install);
         (_tools.Folder, _tools.Linked) = (Path.Combine(_library.Root, Library.ToolsFolder), _state.LinkedTools);
         Addons.Clear();
@@ -212,7 +214,7 @@ public sealed partial class AppModel : Observable
             await work();
         }
         catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or ArgumentException
-            or System.Net.Http.HttpRequestException or Win32Exception or TaskCanceledException)
+            or System.Net.Http.HttpRequestException or Win32Exception or TaskCanceledException or TimeoutException or System.Text.Json.JsonException or System.Runtime.InteropServices.COMException)
         {
             Say(Explain(e), failed: true);
         }
@@ -223,7 +225,8 @@ public sealed partial class AppModel : Observable
         System.Net.Http.HttpRequestException => "Couldn't get online. Check your connection, then try again.",
         UnauthorizedAccessException => "Windows blocked that. Another program may be using the files, or they need admin rights.",
         Win32Exception { NativeErrorCode: 1223 } => "You cancelled the Windows prompt, so nothing was installed.",
-        TaskCanceledException => "That took too long to answer. Try again.",
+        TaskCanceledException or TimeoutException => "That took too long to answer. Try again.",
+        System.Text.Json.JsonException => "That answer can't be read. Try again later.",
         _ => e.Message,
     };
 
@@ -362,8 +365,8 @@ public sealed partial class AppModel : Observable
             var moved = !on && row.Addon.Place == Place.Community;
             await Locked(() =>
             {
-                // Another change may have just moved this mod, so look where it is now.
-                var now = _library!.Scan();
+                // Another change may have just moved this mod, so make sure where it is now.
+                var now = _library!.IsStill(row.Addon) ? [] : _library.Scan();
                 _library.SetEnabled(now.FirstOrDefault(a => a.Path == row.Addon.Path) ?? now.FirstOrDefault(a => a.Id == row.Addon.Id) ?? row.Addon, on);
             });
             _state.ActivePreset = null;
@@ -599,7 +602,9 @@ public sealed partial class AppModel : Observable
             var (repo, asset, _, tag) = SourceOf(row)!.Value;
             try
             {
-                if (GitHub.Find(repo, asset, await _github.ReleaseJson(repo, tag)) is not { } newest) continue;
+                var answer = await _github.Release(repo, tag, keep: tell ? TimeSpan.FromMinutes(10) : null);
+                if (answer.Problem is not null) problem = answer.Problem; // What's shown is from an earlier look.
+                if (GitHub.Find(repo, asset, answer.Json) is not { } newest) continue;
                 _newest[row.Addon.Id] = newest;
                 row.Found(newest, IsNewer(row, newest));
             }
@@ -700,7 +705,7 @@ public sealed partial class AppModel : Observable
         var pictures = Task.WhenAll(Essentials.Select(LoadPicture));
         PlacingPicks = Essentials.Count > 0 && Others.Count == 0;
         await Task.WhenAny(pictures, Task.Delay(Leads.Count == 0 ? 2500 : 600));
-        PlaceLeads();
+        await PlaceLeads();
         PlacingPicks = false;
         if (!pictures.IsCompleted) _ = Late();
         Raise(nameof(HomePicks));
@@ -721,21 +726,21 @@ public sealed partial class AppModel : Observable
         async Task Late()
         {
             await pictures;
-            if (Leads.Count == 0) PlaceLeads();
+            if (Leads.Count == 0) await PlaceLeads();
         }
     }
 
-    private void PlaceLeads()
+    private async Task PlaceLeads()
     {
-        var leads = Essentials.Where(r => r.Large is not null).OrderBy(r => r.IsHere).Take(2).ToList();
+        var leads = Essentials.Where(r => r.IsSharp).OrderBy(r => r.IsHere).Take(2).ToList();
+        foreach (var row in leads) row.Large ??= await Task.Run(() => Pictures.Read(row.Own!.Picture!, 1600));
         Leads.Clear();
         Others.Clear();
         foreach (var row in leads) Leads.Add(row);
         foreach (var row in Essentials.Except(leads)) Others.Add(row);
     }
 
-    private static bool IsGoodPicture(string file) => Pictures.Read(file, 800) is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >= 320, PixelHeight: >= 160 } p
-        && p.PixelWidth >= p.PixelHeight * 0.9 && p.PixelWidth <= p.PixelHeight * 3.4;
+    private static bool IsGoodPicture(string file) => Pictures.SizeOf(file) is { Width: >= 320, Height: >= 160 } size && size.Width >= size.Height * 0.9 && size.Width <= size.Height * 3.4 && Pictures.Read(file, 64) is not null;
 
     private async Task LoadPicture(PickRow row)
     {
@@ -743,7 +748,7 @@ public sealed partial class AppModel : Observable
         row.Own = await Task.Run(() => _picks.Look(row.Pick, IsGoodPicture));
         if (row.Own.Picture is not { } file) return;
         row.Picture = await Task.Run(() => Pictures.Read(file, 640));
-        if (row.Pick.Tool is null && await Task.Run(() => Pictures.Read(file, 1600)) is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >= 1100 } large && IsPhoto(large)) row.Large = large;
+        row.IsSharp = row.Pick.Tool is null && IsPhoto(row.Picture) && await Task.Run(() => Pictures.SizeOf(file)) is { Width: >= 1100 };
     }
 
     public async Task InstallPick(PickRow row)

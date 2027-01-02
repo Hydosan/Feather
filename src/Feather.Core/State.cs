@@ -155,16 +155,37 @@ public sealed class State
     public static State Load(Env env)
     {
         var file = FileFor(env);
-        try
+        var last = file + ".last";
+        if (Read(file) is { } state)
         {
-            return File.Exists(file) ? JsonSerializer.Deserialize<State>(File.ReadAllText(file), Json) ?? new State() : new State();
+            // The last one that could be read, for when a power cut or a full drive spoils the next.
+            try { File.Copy(file, last, overwrite: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Only a spare. */ }
+            return state;
         }
-        catch (JsonException)
-        {
-            // Keep the unreadable file for recovery rather than overwriting it.
-            File.Move(file, file + ".unreadable", overwrite: true);
-            return new State();
-        }
+        // Keep the unreadable file for recovery rather than overwriting it.
+        if (File.Exists(file)) File.Move(file, file + ".unreadable", overwrite: true);
+        return Read(last) ?? new State();
+    }
+
+    private static State? Read(string file)
+    {
+        try { return File.Exists(file) ? JsonSerializer.Deserialize<State>(File.ReadAllText(file), Json)?.Whole() : null; }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Lists that are missing in the file become empty ones, so the rest of Feather needn't ask.</summary>
+    internal State Whole()
+    {
+        static List<T> All<T>(List<T>? list) where T : class => list is null ? [] : list.Contains(null!) ? [.. list.Where(i => i is not null)] : list;
+        static Dictionary<string, T> Each<T>(Dictionary<string, T>? map) where T : class => map is null ? [] : map.ContainsValue(null!) ? map.Where(p => p.Value is not null).ToDictionary() : map;
+        (Presets, Elsewhere, AdsAllowedOn) = (All(Presets), All(Elsewhere), All(AdsAllowedOn));
+        (OwnChoices, Pictures, Studios) = (Each(OwnChoices), Each(Pictures), Each(Studios));
+        (Mods, Tools, LinkedTools) = (Each(Mods), Each(Tools), Each(LinkedTools));
+        foreach (var preset in Presets) (preset.Id, preset.Name, preset.Addons, preset.Tools, preset.Settings) = (preset.Id ?? Guid.NewGuid().ToString("N"), preset.Name ?? "", All(preset.Addons), All(preset.Tools), Each(preset.Settings));
+        foreach (var tool in LinkedTools.Values) (tool.Repo, tool.Name, tool.What, tool.Asset, tool.InstalledName) = (tool.Repo ?? "", tool.Name ?? "", tool.What ?? "", tool.Asset ?? "", tool.InstalledName ?? "");
+        if (Hunt is { } hunt) (hunt.Before, hunt.Suspects, hunt.Trying, hunt.Cleared) = (All(hunt.Before), All(hunt.Suspects), All(hunt.Trying), All(hunt.Cleared));
+        return this;
     }
 
     public void Save(Env env)

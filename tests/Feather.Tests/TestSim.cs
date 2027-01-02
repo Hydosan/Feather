@@ -105,7 +105,8 @@ internal static class TestSim
     }
 
     /// <summary>The sim as it is right after installing it, with this many mods already in the library.</summary>
-    public static void CreatePlain(string root, int count)
+    /// <param name="large">As heavy as real ones: hundreds of files listed in each, and pictures 1280 wide.</param>
+    public static void CreatePlain(string root, int count, bool large = false)
     {
         if (Directory.Exists(root)) Files.DeleteTree(root);
         var env = Env.Under(root);
@@ -117,11 +118,12 @@ internal static class TestSim
         if (count == 0) return;
 
         var library = Path.Combine(root, "Feather Library");
-        byte[][] images = [TestImage(1), TestImage(2), TestImage(3)];
+        byte[][] images = large ? [TestImage(1, 1280, 720), TestImage(2, 1280, 720), TestImage(3, 1280, 720)] : [TestImage(1), TestImage(2), TestImage(3)];
         Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
         {
             var folder = Path.Combine(library, $"test-{i:0000}");
             WritePackage(folder, $"Test {i:0000}", "Test", "1.0", "SCENERY", [$"scenery/t/{i}.bgl"], 1024);
+            if (large) File.WriteAllText(Path.Combine(folder, "layout.json"), JsonSerializer.Serialize(new { content = Enumerable.Range(0, 400).Select(n => new { path = $"scenery/studio-{i:0000}/objects/texture/building-{n:000}-albedo.png.dds", size = 1 << 20, date = 133800000000000000 }) }));
             if (i % 4 == 3) return;
             var info = Path.Combine(folder, "ContentInfo", $"test-{i:0000}");
             Directory.CreateDirectory(info);
@@ -154,10 +156,9 @@ internal static class TestSim
         Pack("one.zip", ("", "test-one", "One"));
     }
 
-    /// <summary>A 480 by 270 PNG of flat diagonal bands, different for each number.</summary>
-    private static byte[] TestImage(int n)
+    /// <summary>A PNG of flat diagonal bands, different for each number.</summary>
+    private static byte[] TestImage(int n, int w = 480, int h = 270)
     {
-        const int w = 480, h = 270;
         var raw = new byte[h * (1 + w * 3)];
         for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
@@ -178,7 +179,7 @@ internal static class TestSim
             foreach (var b in body) { crc ^= b; for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? 0xEDB88320 ^ (crc >> 1) : crc >> 1; }
             png.Write(BitConverter.GetBytes(System.Net.IPAddress.HostToNetworkOrder((int)~crc)));
         }
-        Chunk("IHDR", [0, 0, w >> 8, w & 255, 0, 0, h >> 8, h & 255, 8, 2, 0, 0, 0]);
+        Chunk("IHDR", [0, 0, (byte)(w >> 8), (byte)(w & 255), 0, 0, (byte)(h >> 8), (byte)(h & 255), 8, 2, 0, 0, 0]);
         Chunk("IDAT", packed.ToArray());
         Chunk("IEND", []);
         return png.ToArray();

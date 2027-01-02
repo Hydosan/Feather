@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File setup\build.ps1
 - Flying with a real FS2024 install, including frame counting and flight logging
 - Quick start. What it saves varies, and the Microsoft Store version may still play the video
 - The studios' own apps inside Feather. It works with an old Windows program, a browser-based one and one that shows a start window first, but iniManager, the Fenix app and PMDG Operations Center themselves haven't been tried. Apps that run as administrator can't be held, so they keep their own window
-- Updating Feather from one release to the next. 0.4.1 is the first one that 0.4 can update to. The notice, the download and its check have been tried with a stand-in for GitHub, and so has the setup program's own update
+- Updating Feather from one public release to the next. The notice, the download and its check have been tried with a stand-in for GitHub, and so has the setup program's own update
 - Setup programs of tools you add with a link. Feather recognises them afterwards by what's new in Windows' list of apps, which has only been tried with a stand-in for that list
 - How mods say which sim they're for. Feather reads what the sim's own tools write into a mod. Many mods say nothing, and then it tells you so
 

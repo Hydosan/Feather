@@ -47,9 +47,9 @@ public sealed partial record RepoLink(string Repo, string? Tag = null, string? F
 
     [GeneratedRegex(@"^(?:(?:https?://)?(?:www\.|api\.)?github\.com/|(?:https?://)?raw\.githubusercontent\.com/|git@github\.com:|ssh://git@github\.com/|git://github\.com/)(.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex Address();
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9-]{0,38}\z")]
     private static partial Regex Owner();
-    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,100}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,100}\z")]
     private static partial Regex Name();
     [GeneratedRegex(@"\.(zip|tar\.gz)$", RegexOptions.IgnoreCase)]
     private static partial Regex ArchiveEnd();

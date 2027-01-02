@@ -2,10 +2,12 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using Feather.Controls;
@@ -177,6 +179,7 @@ internal static partial class Probe
         kit.Check("which stays open", model.Sheet is PresetSheet);
         model.Sheet!.Result.TrySetResult(false);
         await editing;
+        kit.Check("nothing keeps moving once it's over", await Until(() => Endless() == 0, 60));
         kit.Check($"nothing failed on the way ({model.Jobs.FirstOrDefault(j => j.State == JobState.Failed)?.Text})", model.Jobs.All(j => j.State != JobState.Failed));
     }
 
@@ -185,11 +188,18 @@ internal static partial class Probe
     {
         public string Answer { get; set; } = answer;
         public bool Breaks { get; set; }
+        /// <summary>The small file beside a setup program. Releases up to 0.4.1 have none.</summary>
+        public string? Info { get; set; }
+        public List<string> Asked { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
             if (Breaks) throw new HttpRequestException("No such host is known.");
-            var wantsFile = request.RequestUri!.AbsolutePath.EndsWith(".exe");
+            var path = request.RequestUri!.AbsolutePath;
+            Asked.Add(path);
+            if (path.EndsWith(SelfUpdate.InfoName) && Info is null) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound) { RequestMessage = request });
+            if (path.EndsWith(SelfUpdate.InfoName)) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { RequestMessage = request, Content = new StringContent(Info!) });
+            var wantsFile = path.EndsWith(".exe");
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { RequestMessage = request, Content = wantsFile ? new StreamContent(new Slowly(setup)) : new StringContent(Answer) });
         }
 
@@ -253,10 +263,30 @@ internal static partial class Probe
             model.Jobs.Clear();
 
             web.Breaks = true;
+            foreach (var kept in Directory.EnumerateFiles(Path.Combine(model.DataFolder, "releases"), "example-feather*")) File.SetLastWriteTimeUtc(kept, DateTime.UtcNow.AddHours(-3));
             await model.CheckSelf();
             kit.Check("without internet it says nothing by itself", model.Jobs.Count == 0);
+            kit.Check("and still knows of the newer one", model.HasNewFeather);
             web.Breaks = false;
             web.Answer = Answer(AppModel.Version, setup);
+            await model.CheckSelf(asked: true);
+            web.Breaks = true;
+            await model.CheckSelf(asked: true);
+            kit.Check($"an old answer isn't passed off as a new look ({model.SelfLine})", model.SelfLine.StartsWith("Couldn't look") && model.Jobs.LastOrDefault() is { IsFailed: true });
+            await kit.Shot("update-offline", 300);
+            model.Jobs.Clear();
+            web.Breaks = false;
+
+            // A release that says what it is itself needs none of GitHub's counted lookups.
+            string Info(string version) => System.Text.Json.JsonSerializer.Serialize(new { version, published = "2027-01-02T10:00:00Z", size = setup.Length, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(setup)).ToLowerInvariant(), news = "- One more thing" });
+            web.Info = Info("9.9.8");
+            web.Asked.Clear();
+            await model.CheckSelf(asked: true);
+            kit.Check($"a release's own small file is enough ({window.UpdatePill.Content}, asked {string.Join(", ", web.Asked)})", window.UpdatePill.Content as string == "Update to 9.9.8" && web.Asked.All(p => p.EndsWith(SelfUpdate.InfoName)));
+            File.Delete(model.Handed!.Split(" /")[0]);
+            await model.UpdateSelf();
+            kit.Check("and what it names is downloaded and matches", File.ReadAllBytes(model.Handed!.Split(" /")[0]).AsSpan().SequenceEqual(setup));
+            web.Info = Info(AppModel.Version);
             await model.CheckSelf(asked: true);
             kit.Check("the notice goes once it's installed", !window.UpdatePill.IsVisible);
             await model.ShowNews().WaitAsync(TimeSpan.FromMilliseconds(300)).ContinueWith(_ => { });
@@ -314,10 +344,28 @@ internal static partial class Probe
     }
 
     /// <summary>The parts that move: each has to end where it belongs, and show what really happened.</summary>
+    /// <summary>How many movements without an end are running. Only WPF itself knows, and it doesn't say so in public.</summary>
+    private static int Endless()
+    {
+        const BindingFlags All = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+        static object Get(object from, string name) => from.GetType().GetProperty(name, All)?.GetValue(from) ?? from.GetType().GetField(name, All)?.GetValue(from) ?? throw new MissingMemberException(name);
+        var drawing = typeof(Visual).Assembly.GetType("System.Windows.Media.MediaContext")!.GetMethod("From", All)!.Invoke(null, [Application.Current.Dispatcher])!;
+        return ((System.Collections.IEnumerable)Get(Get(Get(drawing, "TimeManager"), "TimeManagerClock"), "InternalRootChildren")).Cast<WeakReference>().Select(w => w.Target).OfType<Clock>()
+            .Count(c => c.Timeline.RepeatBehavior == RepeatBehavior.Forever && c.CurrentState == ClockState.Active);
+    }
+
     private static async Task TryMotion(Kit kit)
     {
         var (model, window) = (kit.Model, kit.Window);
         double TopOf(FrameworkElement e) => e.TranslatePoint(new Point(), window).Y;
+
+        // Something that moves for ever where nobody sees it keeps the whole PC busy.
+        foreach (var screen in new[] { Screen.Library, Screen.Browse, Screen.Studios, Screen.Tune, Screen.Clean, Screen.Tools, Screen.Fly })
+        {
+            model.Screen = screen;
+            await Task.Delay(500);
+        }
+        kit.Check($"nothing keeps moving once every page was open ({Endless()} do)", await Until(() => Endless() == 0, 40));
 
         // --- Home ---
         var art = Descendants<Scene>(window.Fly).First(s => s.IsVisible);

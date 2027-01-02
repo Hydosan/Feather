@@ -56,7 +56,8 @@ public sealed class Addon
     /// <summary>For a livery, the aircraft folder it paints.</summary>
     public string? Paints { get; init; }
     public List<Problem> Problems { get; } = [];
-    internal IReadOnlyList<string> Contents { get; init; } = [];
+    /// <summary>One number for each file the sim loads from it. The names themselves would fill the memory in a large library.</summary>
+    internal ulong[] Marks { get; init; } = [];
 
     /// <summary>A fresh copy, without problems found by comparing mods with each other.</summary>
     internal Addon As(Place place, bool enabled, ModChoice? choice, string? entry = null)
@@ -65,7 +66,7 @@ public sealed class Addon
         {
             Id = Id, Path = Path, Place = place, Enabled = enabled, Creator = Creator, Version = Version,
             Kind = choice?.Kind ?? Kind, Title = choice?.Name is { Length: > 0 } name ? name : Title, OwnKind = Kind, OwnTitle = Title,
-            MinSim = MinSim, For = For, IsForeign = IsForeign, Size = Size, Files = Files, Modified = Modified, Thumb = Thumb, Contents = Contents, Entry = entry, Needs = Needs, Airframes = Airframes, Paints = Paints,
+            MinSim = MinSim, For = For, IsForeign = IsForeign, Size = Size, Files = Files, Modified = Modified, Thumb = Thumb, Marks = Marks, Entry = entry, Needs = Needs, Airframes = Airframes, Paints = Paints,
         };
         copy.Problems.AddRange(Problems);
         return copy;
@@ -217,8 +218,11 @@ public sealed partial class Library(SimInstall? install, string root, State stat
 
     public static bool IsPackage(string dir) => File.Exists(System.IO.Path.Combine(dir, "manifest.json"));
 
+    // Everything in a folder, except what Windows won't let anyone look into.
+    private static readonly EnumerationOptions Readable = new() { AttributesToSkip = 0, IgnoreInaccessible = true };
+
     private static IEnumerable<string> Children(string? dir) => Directory.Exists(dir)
-        ? Directory.EnumerateDirectories(dir).Where(d => System.IO.Path.GetFileName(d) is var name && !name.StartsWith('.') && name != "__MACOSX") // Macs leave a shadow copy in their zips.
+        ? Directory.EnumerateDirectories(dir, "*", Readable).Where(d => System.IO.Path.GetFileName(d) is var name && !name.StartsWith('.') && name != "__MACOSX") // Macs leave a shadow copy in their zips.
             .Select(System.IO.Path.GetFullPath)
         : [];
 
@@ -236,8 +240,26 @@ public sealed partial class Library(SimInstall? install, string root, State stat
         var manifest = File.GetLastWriteTimeUtc(System.IO.Path.Combine(path, "manifest.json"));
         var layout = File.GetLastWriteTimeUtc(System.IO.Path.Combine(path, "layout.json"));
         if (!IsPackage(path) || !_read.TryGetValue(path, out var known) || known.Manifest != manifest || known.Layout != layout)
-            _read[path] = known = (manifest, layout, Read(path, place, enabled));
+        {
+            known = (manifest, layout, ReadOrSay(path, place, enabled, out var failed));
+            if (!failed) _read[path] = known;
+        }
         return known.Addon.As(place, enabled, state.Mods.GetValueOrDefault(known.Addon.Id), entry);
+    }
+
+    /// <summary>One mod that can't be read shouldn't keep the rest from showing.</summary>
+    private static Addon ReadOrSay(string path, Place place, bool enabled, out bool failed)
+    {
+        failed = false;
+        try { return Read(path, place, enabled); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            failed = true; // Not remembered, so the next look tries again.
+            var id = System.IO.Path.GetFileName(path);
+            var addon = new Addon { Id = id, Path = path, Place = place, Enabled = enabled, Title = id, Kind = AddonKind.Other };
+            addon.Problems.Add(new Problem(ProblemKind.BadManifest, "Windows won't let Feather read its files. Another program may be using them, or they belong to another user of this PC."));
+            return addon;
+        }
     }
 
     public static Addon Read(string path, Place place, bool enabled)
@@ -264,7 +286,7 @@ public sealed partial class Library(SimInstall? install, string root, State stat
                 if (m.TryGetProperty("dependencies", out var list) && list.ValueKind == JsonValueKind.Array)
                     needs.AddRange(list.EnumerateArray().Select(d => Text(d, "name")).Where(n => n.Length > 0 && !n.Equals(id, StringComparison.OrdinalIgnoreCase)));
             }
-            catch (Exception e) when (e is JsonException or InvalidOperationException or IOException)
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
             {
                 problems.Add(new Problem(ProblemKind.BadManifest, "Its manifest.json can't be read, so the sim may skip it. Installing it again usually fixes this."));
             }
@@ -293,7 +315,7 @@ public sealed partial class Library(SimInstall? install, string root, State stat
                     }
                 }
             }
-            catch (Exception e) when (e is JsonException or InvalidOperationException or IOException)
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
             {
                 problems.Add(new Problem(ProblemKind.NoLayout, "Its layout.json can't be read, so the sim won't load its files."));
             }
@@ -321,7 +343,7 @@ public sealed partial class Library(SimInstall? install, string root, State stat
             Size = size,
             Files = contents.Count,
             Modified = Directory.GetLastWriteTime(path),
-            Contents = contents,
+            Marks = [.. contents.Select(Mark)],
             Thumb = FindThumb(path, contents),
             Needs = needs,
             Airframes = [.. contents.Select(c => Airframe().Match(c)).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase)],
@@ -383,16 +405,24 @@ public sealed partial class Library(SimInstall? install, string root, State stat
             : null;
     }
 
+    /// <summary>The same number for the same file, however its name is written. With 64 bits, two different ones never meet by chance.</summary>
+    internal static ulong Mark(string file)
+    {
+        var mark = 14695981039346656037UL;
+        foreach (var letter in file) mark = (mark ^ (letter == '\\' ? '/' : char.ToUpperInvariant(letter))) * 1099511628211UL;
+        return mark;
+    }
+
     private static void MarkConflicts(List<Addon> addons)
     {
         var on = addons.Where(a => a.Enabled).ToList();
 
         // Two packages that ship the same file: the sim loads only one of them.
-        var owner = new Dictionary<string, Addon>(StringComparer.OrdinalIgnoreCase);
+        var owner = new Dictionary<ulong, Addon>(on.Sum(a => a.Marks.Length));
         var shared = new Dictionary<(Addon, Addon), int>();
         foreach (var addon in on)
         {
-            foreach (var file in addon.Contents)
+            foreach (var file in addon.Marks)
             {
                 if (owner.TryGetValue(file, out var first))
                 {
@@ -430,6 +460,10 @@ public sealed partial class Library(SimInstall? install, string root, State stat
         var folder = id.Split('-', '_', ' ', '.').Select(p => p.ToUpperInvariant()).ToHashSet();
         return IcaoCode().Matches(title).Select(m => m.Value).FirstOrDefault(folder.Contains);
     }
+
+    /// <summary>Whether a mod is still where it was read, and still on or off. Much quicker than looking at all of them again.</summary>
+    public bool IsStill(Addon addon) => Community is not null && Directory.Exists(addon.Path)
+        && (addon.Place == Place.Community ? !Junction.Is(addon.Path) : Junction.Target(addon.Entry ?? EntryFor(addon.Id)) is var target && (target is not null && Paths.Same(target, addon.Path)) == addon.Enabled);
 
     public void SetEnabled(Addon addon, bool on, IProgress<double>? progress = null)
     {
@@ -575,6 +609,41 @@ public sealed partial class Library(SimInstall? install, string root, State stat
         }
     }
 
+    /// <summary>
+    /// Puts right what was left when Feather or the PC stopped in the middle of something: half-unpacked downloads go,
+    /// and a mod that was being replaced or swapped comes back.
+    /// </summary>
+    public void Recover()
+    {
+        var staging = System.IO.Path.Combine(Root, ".staging");
+        if (Directory.Exists(staging)) Files.DeleteTree(staging);
+        var places = Communities.Append(Root).Concat(Enum.GetValues<AddonKind>().Select(kind => System.IO.Path.Combine(Root, FolderName(kind))));
+        foreach (var folder in places.SelectMany(Children).Where(f => !Junction.Is(f)).ToList())
+        {
+            var whole = System.IO.Path.ChangeExtension(folder, null);
+            if (folder.EndsWith(".moving")) recycle(folder); // The original only goes once the copy is complete.
+            else if (folder.EndsWith(".replaced") && IsPackage(folder))
+            {
+                if (Path.Exists(whole)) recycle(folder);
+                else Directory.Move(folder, whole);
+            }
+        }
+        foreach (var swap in Children(System.IO.Path.Combine(Root, PreviousFolder)).Where(f => f.EndsWith(".swap") && IsPackage(f)).ToList())
+        {
+            var earlier = System.IO.Path.ChangeExtension(swap, null);
+            var id = System.IO.Path.GetFileName(earlier);
+            // With the earlier one still kept, this is the one that was in use.
+            var home = Path.Exists(earlier) ? HomeFor(id, state.Mods.GetValueOrDefault(id)?.Kind ?? ReadOrSay(swap, Place.Library, false, out _).Kind) : earlier;
+            if (Path.Exists(home))
+            {
+                recycle(swap);
+                continue;
+            }
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(home)!);
+            Directory.Move(swap, home);
+        }
+    }
+
     /// <summary>Sends what was set aside to the Recycle Bin.</summary>
     public void ClearAside()
     {
@@ -605,7 +674,7 @@ public sealed partial class Library(SimInstall? install, string root, State stat
     internal void Forget(string path) => _read.TryRemove(path, out _);
 
     /// <summary>The version that can be brought back, or null.</summary>
-    public string? PreviousVersion(string id) => !IsPackage(PreviousOf(id)) ? null : Read(PreviousOf(id), Place.Library, false).Version is { Length: > 0 } version ? version : "the older copy";
+    public string? PreviousVersion(string id) => !IsPackage(PreviousOf(id)) ? null : ReadOrSay(PreviousOf(id), Place.Library, false, out _).Version is { Length: > 0 } version ? version : "the older copy";
 
     /// <summary>Swaps a mod with the version before it. Doing it again goes forward.</summary>
     public void RollBack(Addon addon)
