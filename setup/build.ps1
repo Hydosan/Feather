@@ -4,13 +4,13 @@ param([string]$Repo = 'Hydosan/Feather')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $dotnet = if ($env:DOTNET_ROOT) { Join-Path $env:DOTNET_ROOT 'dotnet.exe' } else { 'dotnet' }
-$out = Join-Path $root 'dist\Feather'
-& $dotnet publish (Join-Path $root 'src\Feather') -c Release -o $out "-p:FeatherRepo=$Repo" -v q -clp:NoSummary
-if ($LASTEXITCODE) { throw 'Feather did not build.' }
-
+# A folder of its own, so a Feather that's open doesn't get in the way.
 $work = Join-Path ([IO.Path]::GetTempPath()) "feather-setup-$PID"
-New-Item -ItemType Directory -Force $work | Out-Null
+$out = Join-Path $work 'app'
+New-Item -ItemType Directory -Force $out, (Join-Path $root 'dist') | Out-Null
 try {
+    & $dotnet publish (Join-Path $root 'src\Feather') -c Release -o $out "-p:FeatherRepo=$Repo" -v q -clp:NoSummary
+    if ($LASTEXITCODE) { throw 'Feather did not build.' }
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::Open("$work\payload.zip", 'Create')
     Get-ChildItem $out -Recurse -File | Where-Object { $_.Extension -notin '.pdb', '.xml' } | ForEach-Object {
