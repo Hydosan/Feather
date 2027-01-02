@@ -12,17 +12,31 @@ If the sim isn't found, start it once and press **Look again**, or choose its `U
 - The arrow beside it has other ways to start, such as once without mods.
 - **New preset** saves the mods that are on, a graphics choice and the tools to open. Point at a preset and press the pencil to change it.
 - **Next flight** takes your SimBrief name or pilot ID.
+- After you press Fly, Feather shows what you're flying with until the sim is there. Click anywhere or press Esc to go back sooner.
+- With no mods yet, Home shows a few free ones to start with, in their makers' own pictures.
 
 ![Home, in the light look](pictures/home-light.png)
 
 ## Library
 
-- Drop a zip, 7z, rar or folder anywhere in the window to install it.
-- Click a mod for its details, files, settings and liveries.
+- Click a mod for its details and liveries. **Mod settings** has its name, category and files, and **More** has the rest, such as checking its files or removing it.
 - **Select**, or Ctrl and Shift with a click, picks several mods to change together.
 - Ctrl+Z takes back the last change. Ctrl+F searches.
 
 ![An empty library](pictures/library.png)
+
+## Installing a mod you downloaded
+
+Drag a zip, 7z, rar or folder from Explorer onto Feather's window, on any page. Before you let go, it shows the mod's picture and name, and one of these:
+
+| Sign | What it means |
+| --- | --- |
+| Tick | Made for FS2024 |
+| Question mark | The mod doesn't say which sim it's for. Many don't |
+| Exclamation mark | Made for FS2020. Many of those work, but not all |
+| Cross | Not a mod, or for another sim. Nothing happens when you let go |
+
+Then it asks before installing. Several mods come as one list where you can untick some. Your download stays where it is. 7z and rar files can only be looked into after you let go.
 
 ## Get mods
 
@@ -32,7 +46,7 @@ If the sim isn't found, start it once and press **Look again**, or choose its `U
 
 ## Studios
 
-Choose a studio and open its app. **Give it its own window** lets it out again. If Feather doesn't find an app you have, use **Choose the program**.
+Choose a studio and open its app. **Give it its own window** lets it out again. If Feather doesn't find an app you have, use **Choose app**.
 
 ## Graphics
 
@@ -42,6 +56,22 @@ Choose Smoother, Balanced or Sharper, check the list, and apply. **I prefer my o
 
 ![Settings](pictures/settings.png)
 
-Under **Feather** you can also make everything larger, and save or restore a backup of your presets, names, notes, pictures and settings. Feather follows Windows' high contrast themes by itself.
+| Section | What's in it |
+| --- | --- |
+| Flying | Your PC, where the sim is, quick start, graphics, SimBrief |
+| Mods | What your mods take up, the Feather folder, sorting, mod updates |
+| Get mods | Downloads and ads |
+| Look | Light or dark, text size, colours from pictures |
+| Starting | The first page, staying by the clock, desktop shortcuts for presets |
+| Backup | Save or restore everything Feather knows, in one file |
+| About Feather | Its version and updates, and the keys |
 
-Closing the window can leave Feather by the clock, so your tools still follow the sim. Right-click its icon there to quit. You can turn this off there too.
+Feather follows Windows' high contrast themes by itself.
+
+Closing the window can leave Feather by the clock, so your tools still follow the sim. Right-click its icon there to quit, or turn this off under **Starting**.
+
+## Updating Feather
+
+Feather looks for a newer version when it starts and every few hours. When there is one, **Update** appears in the title bar. Press it to read what's new, then **Update** once more. Feather downloads it, checks it, closes, and opens again as the new version. Your mods, presets and settings stay as they are.
+
+This works for copies installed with the setup program. A copy you built yourself doesn't look for updates.

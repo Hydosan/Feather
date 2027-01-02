@@ -34,6 +34,10 @@ dotnet run --project src\Feather -- --root C:\Temp\sim --probe C:\Temp\pictures 
 | `dock` | Other programs shown inside Feather |
 | `flights` | Presets, flight logging, the crash helper, backups. Needs `--pipe name`, with `Feather.Tests --link name` running |
 | `mods` | Several mods at once, undo, updates, going back a version |
+| `drop` | Dragging mods in, through the window's real drop target |
+| `update` | The notice and the update itself, with a stand-in for GitHub. Needs `--repo example/feather` |
+| `design` | Every section of Settings |
+| `motion` | What slides, fades, counts and fills up. It looks at GitHub for the recommended mods |
 | `looks` | Every page at two window sizes. Add `--scale 1.3` for larger text or `--theme Contrast` |
 
 Parts can run side by side when each has its own `--root`, `--data` and `--probe` folder.
@@ -45,10 +49,11 @@ powershell -ExecutionPolicy Bypass -File setup\build.ps1
 powershell -ExecutionPolicy Bypass -File setup\check.ps1 -Folder C:\Temp\setup-check
 ```
 
-`build.ps1 -Repo owner/name` decides where Feather looks for its own updates. A release there needs a tag such as `v0.4.0` and a file named `Feather-Setup.exe`. Feather only runs it when it matches the checksum GitHub publishes.
+`build.ps1 -Repo owner/name` decides where Feather looks for its own updates. A release there needs a tag such as `v0.4.0`, a file named `Feather-Setup.exe`, and a few lines on what's new, which Feather shows before updating. Feather only runs the file when it matches the checksum GitHub publishes.
 
 ## Limits to keep
 
 - GitHub allows 60 anonymous lookups an hour, so answers are kept and lists aren't fetched at the start.
 - flightsim.to's terms forbid collecting its data. Open its pages, don't read them.
-- A mod without a picture gets a plain feather, never a stand-in picture.
+- A mod without a picture gets a plain feather, never a stand-in picture. The large ones in `Picks.cs` have to show exactly the mod they stand by.
+- Motion ends by itself, and there is none when Windows has animations turned off.
