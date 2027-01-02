@@ -6,6 +6,7 @@ namespace Feather;
 
 /// <summary>
 /// Debug builds only. Takes the pictures in docs/pictures: Feather.exe --root folder --probe pictures --shots.
+/// With "link" behind it, only the one of a pasted link.
 /// They show real mods, tools and studios. The folder stands in for a PC with the sim on it and holds no mods,
 /// because a picture with made-up ones would promise something nobody can install.
 /// </summary>
@@ -25,6 +26,12 @@ internal static partial class Probe
         await Until(() => model.Sheet is not null, 20);
         model.Sheet?.Result.TrySetResult(false);
         await Task.Delay(800);
+        if (Environment.GetCommandLineArgs().Contains("link"))
+        {
+            await Link();
+            App.Quit();
+            return;
+        }
         await Shot("home");
 
         var preset = model.EditPreset(null);
@@ -59,6 +66,7 @@ internal static partial class Probe
         await Shot("tools", 4000);
         model.Screen = Screen.Library;
         await Shot("library");
+        await Link();
 
         model.Screen = Screen.Fly;
         _ = model.Ask(new SettingsSheet(model));
@@ -67,6 +75,16 @@ internal static partial class Probe
         await Shot("settings");
         model.Sheet!.Result.TrySetResult(true);
         App.Quit();
+
+        async Task Link()
+        {
+            model.Screen = Screen.Library;
+            var link = model.PasteLink(forTools: false, "https://github.com/Delta-Simulations/MSFS-C-17");
+            await Until(() => model.Sheet is LinkSheet { Picture: not null }, 100);
+            await Shot("github-link");
+            model.Sheet?.Result.TrySetResult(false);
+            await link;
+        }
     }
 }
 #endif

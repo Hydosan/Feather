@@ -106,6 +106,7 @@ internal static class LinkTests
             // No releases at all: the newest files, by their date.
             Add(f, "some/fix");
             Say(f, "some-fix", "{}");
+            Say(f, "some-fix-all", "[]");
             Say(f, "files-some-fix-HEAD", Tree(("manifest.json", 300), ("layout.json", 900)));
             Check.Equal(("2026-12-30", "https://codeload.github.com/some/fix/zip/HEAD"), Look(f, "https://github.com/some/fix").Offers.Single().File is var own ? (own.Version, own.Url) : default);
             Say(f, "files-some-fix-dev-2", Tree(("manifest.json", 300), ("layout.json", 900)));
@@ -113,7 +114,6 @@ internal static class LinkTests
 
             // Large files that are kept elsewhere would leave a broken mod.
             Say(f, "files-some-fix-HEAD", Tree(("manifest.json", 300), ("layout.json", 900), ("a.dds", 131)));
-            Say(f, "some-fix-all", "[]");
             Check.True(Look(f, "https://github.com/some/fix") is { Offers.Count: 0, Problem: { } why } && why.Contains("hasn't released"), "says why");
         }),
         ("links: takes an early version when there's nothing else", f =>

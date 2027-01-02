@@ -23,6 +23,9 @@ if (args is ["--make", var folder])
     return 0;
 }
 
+// Answers come from files or a server on this PC. A test that asks the real GitHub would fail on some days and not on others.
+GitHub.Http = new HttpClient(new OnlyThisPc());
+
 var tests = new (string Name, Action<Fixture> Run)[]
 {
     ("config: round-trips byte for byte", f =>

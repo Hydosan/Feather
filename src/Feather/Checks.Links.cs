@@ -78,7 +78,12 @@ internal static partial class Probe
             File.WriteAllText(Path.Combine(tool, "readme.txt"), "Hello");
             web.Project("example/sim-lamp", "Dims your desk lamp with the time in the sim.", "v1.0", ("SimLamp-1.0.zip", Packed(tool)));
 
-            Button Paste(DependencyObject on) => Descendants<Button>(on).Single(b => b.Content as string == "Paste a GitHub link");
+            async Task<Button> Paste(DependencyObject on)
+            {
+                Button? button = null;
+                await Until(() => (button = Descendants<Button>(on).FirstOrDefault(b => b.Content as string == "Paste a GitHub link")) is { IsVisible: true }, 60);
+                return button ?? throw new InvalidOperationException($"{on.GetType().Name} has no button for a link.");
+            }
             void Press(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Button Go() => Descendants<Button>(window.SheetCard).Single(b => b.IsDefault);
             AddonRow? Mine(string id) => model.Addons.FirstOrDefault(a => a.Addon.Id == id);
@@ -86,7 +91,7 @@ internal static partial class Probe
             // Nothing copied: an empty box with the cursor in it.
             model.Screen = Screen.Library;
             await Task.Delay(500);
-            Press(Paste(window.Library));
+            Press(await Paste(window.Library));
             var sheet = await kit.Asked<LinkSheet>();
             kit.Check("the box is empty and waits for a link", sheet.IsEmpty && !Go().IsEnabled && Descendants<TextBox>(window.SheetCard).Single().IsFocused);
             await kit.Shot("link-empty", 400);
@@ -133,7 +138,7 @@ internal static partial class Probe
             link = "https://github.com/example/quiet-apron";
             model.Screen = Screen.Browse;
             await Task.Delay(700);
-            Press(Paste(window.Browse));
+            Press(await Paste(window.Browse));
             sheet = await kit.Asked<LinkSheet>();
             await Until(() => sheet.HasOffers, 40);
             kit.Check($"a project without releases offers its own files ({sheet.Offers.FirstOrDefault()?.Facts})", sheet.Chosen?.Title == "The project's own files");
@@ -146,7 +151,7 @@ internal static partial class Probe
             model.Screen = Screen.Tools;
             await Until(() => model.ToolRows.Count > 0, 40);
             await Task.Delay(500);
-            Press(Paste(window.Tools));
+            Press(await Paste(window.Tools));
             sheet = await kit.Asked<LinkSheet>();
             await Until(() => sheet.HasOffers, 40);
             kit.Check($"a program is told from a mod ({sheet.Chosen?.Facts})", sheet.Chosen is { Offer.Kind: OfferKind.Program } && sheet.Note.Contains("trust"));

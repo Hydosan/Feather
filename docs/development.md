@@ -27,7 +27,7 @@ dotnet run --project tests\Feather.Tests -- --make C:\Temp\sim 0
 dotnet run --project src\Feather -- --root C:\Temp\sim --probe C:\Temp\pictures --shots --theme Night
 ```
 
-`--make` with `0` makes a sim folder without mods. `--shots` takes the pictures in `docs/pictures`. Leave it out to run the window checks, or name one part to run only that:
+`--make` with `0` makes a sim folder without mods. `--shots` takes the pictures in `docs/pictures`, and `--shots link` only the one of a pasted link. Leave it out to run the window checks, or name one part to run only that:
 
 | `--part` | What it checks |
 | --- | --- |
@@ -36,6 +36,7 @@ dotnet run --project src\Feather -- --root C:\Temp\sim --probe C:\Temp\pictures 
 | `mods` | Several mods at once, undo, updates, going back a version |
 | `drop` | Dragging mods in, through the window's real drop target |
 | `update` | The notice and the update itself, with a stand-in for GitHub. Needs `--repo example/feather` |
+| `links` | Mods and tools from a pasted GitHub link, with a stand-in for GitHub |
 | `design` | Every section of Settings |
 | `motion` | What slides, fades, counts and fills up. It looks at GitHub for the recommended mods |
 | `looks` | Every page at two window sizes. Add `--scale 1.3` for larger text or `--theme Contrast` |

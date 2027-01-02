@@ -17,7 +17,9 @@ To change any of this later, open the setup program again. Another folder moves 
 
 Feather looks for Flight Simulator 2024 from Steam, the Microsoft Store and the Xbox app. A short list shows the settings it picked. Change what you like, or press Skip. Everything is in Settings later.
 
-If the sim isn't found, start it once and press **Look again**, or choose its `UserCfg.opt` yourself. You can collect mods before the sim is installed.
+The first line is your **Community folder**, the one FS2024 reads mods from. Feather reads its place from the sim's own settings. If it's wrong, press **Change** and pick the folder named Community, or the sim's Packages folder around it. FS2020 has a folder with the same name, and Feather says so if you pick that one.
+
+If the sim isn't found, start it once and press **Look again**, or choose its Community folder yourself. Mods then work right away. For graphics, Feather also needs the sim's settings file, `UserCfg.opt`. It looks for it by itself, and the Graphics page asks for it if it isn't found. You can collect mods before the sim is installed.
 
 ## Home
 
@@ -34,7 +36,7 @@ If the sim isn't found, start it once and press **Look again**, or choose its `U
 
 - Click a mod for its details and liveries. **Mod settings** has its name, category and files, and **More** has the rest, such as checking its files or removing it.
 - **Select**, or Ctrl and Shift with a click, picks several mods to change together.
-- Ctrl+Z takes back the last change. Ctrl+F searches.
+- Ctrl+Z takes back the last change. Ctrl+F searches. Ctrl+V installs from a GitHub link you copied.
 
 ![An empty library](pictures/library.png)
 
@@ -50,6 +52,19 @@ Drag a zip, 7z, rar or folder from Explorer onto Feather's window, on any page. 
 | Cross | Not a mod, or for another sim. Nothing happens when you let go |
 
 Then it asks before installing. Several mods come as one list where you can untick some. Your download stays where it is. 7z and rar files can only be looked into after you let go.
+
+## Installing from a GitHub link
+
+![A project's link and what was found behind it](pictures/github-link.png)
+
+Copy the link of a GitHub project, then press **Paste a GitHub link** in Library, Get mods or Tools. Ctrl+V on any page does the same. Feather looks at the project and picks the file, and you press **Install**. Links to one release or one file work too.
+
+- **It picks by looking inside.** Files for FS2024 go before ones for FS2020. Painting kits, source code and files for other systems are left out. When more than one file fits, you can choose.
+- **Mods** are checked like ones you drag in. Feather only asks again when there's something to know, such as a mod made for FS2020.
+- **Programs** go on your Tools list, where they can be opened, updated and removed. One with a setup opens it, and Feather finds the program afterwards. Windows checks these when they first open and may warn about ones it doesn't know.
+- **No release?** If the project's own files are a finished mod, Feather installs those. If not, it says so and offers the project's page.
+
+Feather hasn't tested what's behind a link, so only install programs from makers you trust. Older files have no checksum on GitHub. Feather tells you then, and checks only their size. GitHub allows about 60 lookups an hour, and each link takes two to four.
 
 ## Get mods
 
@@ -71,8 +86,8 @@ Choose Smoother, Balanced or Sharper, check the list, and apply. **I prefer my o
 
 | Section | What's in it |
 | --- | --- |
-| Flying | Your PC, where the sim is, quick start, graphics, SimBrief |
-| Mods | What your mods take up, the Feather folder, sorting, mod updates |
+| Flying | Your PC, the Community folder, quick start, graphics, SimBrief |
+| Mods | What your mods take up, the Feather and Community folders, sorting, mod updates |
 | Get mods | Downloads and ads |
 | Look | Light or dark, text size, colours from pictures |
 | Starting | The first page, staying by the clock, desktop shortcuts for presets |
