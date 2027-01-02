@@ -1,7 +1,7 @@
 <UserControl x:Class="Feather.Pages.Options" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Feather.Controls" xmlns:app="clr-namespace:Feather">
     <!-- The choices worth a look before first use. Each already holds the automatic one, and the rest is in Settings. -->
     <StackPanel>
-        <ui:OptionRow Title="Flight Simulator" Text="{Binding SimLine}"><Button Content="Choose" Click="Config" ToolTip="Pick UserCfg.opt yourself, for installs in an unusual place"/></ui:OptionRow>
+        <ui:OptionRow Title="Community folder" Text="{Binding CommunityLine}"><Button Content="{Binding CommunityButton}" Click="Community" ToolTip="The folder Flight Simulator 2024 reads mods from"/></ui:OptionRow>
         <ui:OptionRow Title="Quick start" Text="Skips the sim's logos and intro video"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding QuickStart}" AutomationProperties.Name="Quick start"/></ui:OptionRow>
         <ui:OptionRow Title="Graphics" Text="{Binding Hardware.Gpu, StringFormat='What to aim for on your {0}'}"><ui:SegmentBar SelectedIndex="{Binding GraphicsIndex}" AutomationProperties.Name="Graphics"><ListBoxItem Content="Smoother"/><ListBoxItem Content="Balanced"/><ListBoxItem Content="Sharper"/><ListBoxItem Content="Keep mine"/></ui:SegmentBar></ui:OptionRow>
         <ui:OptionRow Title="Feather folder" Text="{Binding LibraryPath}"><Button Content="Change" Click="Library" ToolTip="Mods live here and are linked into the sim when they're on"/></ui:OptionRow>

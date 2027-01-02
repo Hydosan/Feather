@@ -56,7 +56,10 @@ public enum TextSize { Windows, Normal, Large, Larger }
 /// <summary>What Feather remembers between runs.</summary>
 public sealed class State
 {
+    /// <summary>The sim's settings file, when the person pointed it out.</summary>
     public string? CustomConfig { get; set; }
+    /// <summary>The folder around the Community folder the person chose. Null means the one the sim itself names.</summary>
+    public string? PackagesPath { get; set; }
     public string? LibraryPath { get; set; }
     public List<Preset> Presets { get; set; } = [];
     public string? ActivePreset { get; set; }

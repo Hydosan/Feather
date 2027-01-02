@@ -94,7 +94,7 @@
                                 <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,5,14,5"><TextBlock Text="{Binding Value}" FontFamily="{StaticResource Large}" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/><TextBlock Text="{Binding Label}" Style="{StaticResource Quiet}" FontSize="13"/></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </Border>
-                        <ui:OptionRow Title="Flight Simulator" Text="{Binding SimLine}" Margin="0,8,0,0"><Button Content="Choose" Click="Config" ToolTip="Pick UserCfg.opt yourself, for installs in an unusual place"/></ui:OptionRow>
+                        <ui:OptionRow Title="Community folder" Text="{Binding CommunityLine}" Margin="0,8,0,0"><StackPanel Orientation="Horizontal"><Button Content="Open" Style="{StaticResource Small}" Click="OpenCommunity" Margin="0,0,6,0" Visibility="{Binding HasSim, Converter={StaticResource Show}}"/><Button Content="{Binding CommunityButton}" Click="Community" ToolTip="The folder Flight Simulator 2024 reads mods from"/></StackPanel></ui:OptionRow>
                         <ui:OptionRow Title="Quick start" Text="Skips the sim's logos and intro video"><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding QuickStart}" AutomationProperties.Name="Quick start"/></ui:OptionRow>
                         <ui:OptionRow Title="Graphics" Text="{Binding Hardware.Gpu, StringFormat='What to aim for on your {0}'}"><ui:SegmentBar SelectedIndex="{Binding GraphicsIndex}" AutomationProperties.Name="Graphics"><ListBoxItem Content="Smoother"/><ListBoxItem Content="Balanced"/><ListBoxItem Content="Sharper"/><ListBoxItem Content="Keep mine"/></ui:SegmentBar></ui:OptionRow>
                         <ui:OptionRow Title="Count frames while flying" Text="Shows whether a graphics change helped. Feather only reads from the sim."><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding WatchesFrames}" AutomationProperties.Name="Count frames while flying"/></ui:OptionRow>
@@ -125,7 +125,7 @@
                             </StackPanel>
                         </Border>
                         <ui:OptionRow Title="Feather folder" Text="{Binding LibraryPath}" Margin="0,8,0,0"><StackPanel Orientation="Horizontal"><Button Content="Open" Style="{StaticResource Small}" Click="OpenLibrary" Margin="0,0,6,0"/><Button Content="Change" Click="Library" ToolTip="Mods live here and are linked into the sim when they're on"/></StackPanel></ui:OptionRow>
-                        <ui:OptionRow Title="The sim's Community folder" Text="{Binding CommunityPath}" Visibility="{Binding HasSim, Converter={StaticResource Show}}"><Button Content="Open" Style="{StaticResource Small}" Click="OpenCommunity"/></ui:OptionRow>
+                        <ui:OptionRow Title="Community folder" Text="{Binding CommunityLine}"><StackPanel Orientation="Horizontal"><Button Content="Open" Style="{StaticResource Small}" Click="OpenCommunity" Margin="0,0,6,0" Visibility="{Binding HasSim, Converter={StaticResource Show}}"/><Button Content="{Binding CommunityButton}" Click="Community" ToolTip="The folder Flight Simulator 2024 reads mods from"/></StackPanel></ui:OptionRow>
                         <ui:OptionRow Title="Sort into folders" Text="Aircraft, Airports, Scenery, Liveries, Extras and Tools">
                             <StackPanel Orientation="Horizontal"><Button Content="Sort now" Style="{StaticResource Small}" Click="SortNow" Margin="0,0,10,0" ToolTip="Moves mods already in the Feather folder into the folder for their kind"/><CheckBox Style="{StaticResource Switch}" IsChecked="{Binding SortsMods}" AutomationProperties.Name="Sort into folders"/></StackPanel>
                         </ui:OptionRow>
@@ -193,7 +193,7 @@
                             </DockPanel>
                         </Border>
                         <TextBlock Style="{StaticResource Quiet}" Margin="0,12,0,0" Text="It holds your presets, mod names and notes, your own pictures, your graphics settings and everything on these pages. The mods themselves aren't in it, only which ones you have and where they're from."/>
-                        <ui:OptionRow Title="The sim's own settings" Text="Feather keeps a copy from before every change it makes" Margin="0,10,0,0" Visibility="{Binding HasSim, Converter={StaticResource Show}}"><Button Content="Go back to one" Click="RestoreSim"/></ui:OptionRow>
+                        <ui:OptionRow Title="The sim's own settings" Text="Feather keeps a copy from before every change it makes" Margin="0,10,0,0" Visibility="{Binding HasSettings, Converter={StaticResource Show}}"><Button Content="Go back to one" Click="RestoreSim"/></ui:OptionRow>
                         <ui:OptionRow Title="Feather's own files" Text="{Binding DataFolder}"><Button Content="Open" Style="{StaticResource Small}" Click="OpenData"/></ui:OptionRow>
                         <ui:OptionRow Title="First setup" Text="Go through the choices from the first start once more"><Button Content="Start it again" Click="SetUpAgain"/></ui:OptionRow>
                     </StackPanel>

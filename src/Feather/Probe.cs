@@ -192,6 +192,22 @@ internal static partial class Probe
                     model.Screen = Screen.Library;
                     await Shot("0-library-collected");
                     Check($"mods can be collected without the sim ({model.Jobs.LastOrDefault()?.Text})", model.Addons.FirstOrDefault(a => a.Addon.Id == "test-one") is { IsOn: false, CanSwitch: false, Addon.Place: Place.Library });
+                    // A sim in an unusual place: its Community folder is enough for the mods.
+                    await model.UseCommunity(root);
+                    Check($"a folder without a Community folder is turned down ({model.Jobs.LastOrDefault()?.Text})", !model.HasSim && model.Jobs.LastOrDefault()?.State == JobState.Failed);
+                    var community = Directory.EnumerateDirectories(root, "Community", SearchOption.AllDirectories).First();
+                    await model.UseCommunity(community);
+                    var one = model.Addons.FirstOrDefault(a => a.Addon.Id == "test-one");
+                    Check($"the chosen Community folder is used ({model.Jobs.LastOrDefault()?.Text})", model.HasSim && !model.HasSettings && Paths.Same(model.CommunityPath, community) && one is { CanSwitch: true, IsOn: false });
+                    if (one is not null) one.IsOn = true;
+                    await Until(() => Junction.Is(Path.Combine(community, "test-one")));
+                    Check("and a mod goes on in it", Junction.Is(Path.Combine(community, "test-one")));
+                    model.Screen = Screen.Tune;
+                    await Shot("0-no-settings", 400);
+                    CheckMiddle("the message about the sim's settings", Descendants<Pages.NoSim>(window).Single(n => n.IsVisible).Message);
+                    Check($"Home says so too ({model.Headline}: {model.Checks[1].Text})", !model.Checks[1].IsDone);
+                    model.Screen = Screen.Fly;
+                    await Shot("0-home-no-settings", 900);
                 }
                 await Finish();
                 return;

@@ -27,12 +27,12 @@ var tests = new (string Name, Action<Fixture> Run)[]
 {
     ("config: round-trips byte for byte", f =>
     {
-        var before = File.ReadAllBytes(f.Install.ConfigPath);
-        Check.Equal(Convert.ToHexString(before), Convert.ToHexString(UserCfg.Load(f.Install.ConfigPath).ToBytes()));
+        var before = File.ReadAllBytes(f.Install.ConfigPath!);
+        Check.Equal(Convert.ToHexString(before), Convert.ToHexString(UserCfg.Load(f.Install.ConfigPath!).ToBytes()));
     }),
     ("config: changes one line and keeps its format", f =>
     {
-        var cfg = UserCfg.Load(f.Install.ConfigPath);
+        var cfg = UserCfg.Load(f.Install.ConfigPath!);
         var before = cfg.ToString().Split("\r\n");
         Check.True(cfg.Set("Graphics/Terrain/LoDFactor", "1.5"));
         var after = cfg.ToString().Split("\r\n");
@@ -43,7 +43,7 @@ var tests = new (string Name, Action<Fixture> Run)[]
     }),
     ("config: never adds keys the sim didn't write", f =>
     {
-        var cfg = UserCfg.Load(f.Install.ConfigPath);
+        var cfg = UserCfg.Load(f.Install.ConfigPath!);
         var before = cfg.ToString();
         Check.False(cfg.Set("Graphics/NotAThing/Quality", "1"));
         Check.Equal(before, cfg.ToString());
@@ -70,6 +70,38 @@ var tests = new (string Name, Action<Fixture> Run)[]
     {
         Check.Equal(Edition.Steam, f.Install.Edition);
         Check.True(Directory.Exists(f.Install.Community));
+    }),
+    ("sim: takes the Community folder someone chose", f =>
+    {
+        var env = f.Env;
+        string At(params string[] parts) => Path.Combine([f.Root, .. parts]);
+        void Settings(string folder, string packages) { Directory.CreateDirectory(folder); File.WriteAllText(Path.Combine(folder, "UserCfg.opt"), $"InstalledPackagesPath \"{packages}\"\n"); }
+        // The one the sim itself names stays that install, settings and all.
+        Check.Equal(f.Install, Sim.Find(env, null, f.Install.PackagesPath).Single());
+        // Another one takes the mods, and the sim's settings are still the ones it found.
+        Directory.CreateDirectory(At("Other drive", "Packages", "Community", "some-mod"));
+        var other = At("Other drive", "Packages");
+        foreach (var picked in new[] { At("Other drive"), other, Path.Combine(other, "Community"), Path.Combine(other, "Community", "some-mod") })
+            Check.Equal(other, Sim.PackagesAround(env, picked));
+        var moved = Sim.Find(env, null, other);
+        Check.Equal((other, f.Install.ConfigPath, 1), (moved[0].PackagesPath, moved[0].ConfigPath, moved.Count));
+        // Settings beside the chosen folder go before ones from elsewhere.
+        Settings(At("Other drive"), other);
+        Check.Equal(At("Other drive", "UserCfg.opt"), Sim.Find(env, null, other)[0].ConfigPath);
+        File.Delete(At("Other drive", "UserCfg.opt"));
+        // Without any settings the mods still have their place, and only a folder that exists counts.
+        var bare = Env.Under(At("bare"));
+        Check.Equal(new SimInstall(Edition.Custom, null, other), Sim.Find(bare, null, other).Single());
+        Check.Equal(0, Sim.Find(bare, null, At("gone")).Count);
+        Check.True(new Cleaner(bare, new SimInstall(Edition.Custom, null, other), new State()).Scan().Count == 0);
+        Check.Equal("explorer.exe", Sim.HowToStart(new SimInstall(Edition.Custom, null, other), false, null, () => "app").FileName);
+        Check.True(Sim.HowToStart(new SimInstall(Edition.Custom, null, other), false, @"C:\Steam\steam.exe", () => "app").FileName.StartsWith("steam:"));
+        // A folder without one, and the older sim's, are turned down.
+        Directory.CreateDirectory(At("nothing here"));
+        Check.Throws<InvalidDataException>(() => Sim.PackagesAround(env, At("nothing here")));
+        Directory.CreateDirectory(At("FS2020", "Community"));
+        Settings(Path.Combine(env.Roaming, "Microsoft Flight Simulator"), At("FS2020"));
+        Check.Throws<InvalidDataException>(() => Sim.PackagesAround(env, At("FS2020", "Community")));
     }),
     ("sim: finds nothing on a PC without it", f => Check.Equal(0, Sim.Find(Env.Under(Path.Combine(f.Root, "empty"))).Count)),
     ("sim: keeps the library out of AppData", f =>
@@ -461,30 +493,30 @@ var tests = new (string Name, Action<Fixture> Run)[]
         Check.False(Tuner.Recommend(Fixture.Rtx2060 with { Gpu = "Radeon RX 7800 XT", Vendor = GpuVendor.Amd }, Goal.Balanced).ContainsKey("dlss"))),
     ("tune: apply writes the plan, leaves VR alone and can be undone", f =>
     {
-        var before = File.ReadAllText(f.Install.ConfigPath);
+        var before = File.ReadAllText(f.Install.ConfigPath!);
         var plan = f.Tuner.Plan(Fixture.Rtx2060, Goal.Balanced);
         Check.Equal(0, plan.Missing.Count);
         var changes = plan.Rows.Where(r => r.Changed).ToDictionary(r => r.Setting.Id, r => r.Recommended);
         Check.True(changes.Count > 8);
         f.Tuner.Apply(changes);
         Check.Equal(0, f.Tuner.Plan(Fixture.Rtx2060, Goal.Balanced).Rows.Count(r => r.Changed));
-        var cfg = UserCfg.Load(f.Install.ConfigPath);
+        var cfg = UserCfg.Load(f.Install.ConfigPath!);
         Check.Equal("2", cfg.Get("Graphics/Texture/Quality"));
         Check.Equal("DLSS", cfg.Get("Video/AntiAliasing"));
         Check.Equal("Custom", cfg.Get("Graphics/Preset"));
         Check.Equal("VRMedium", cfg.Get("GraphicsVR/Preset"));
         f.Tuner.Restore(f.Tuner.Backups()[0]);
-        Check.Equal(before, File.ReadAllText(f.Install.ConfigPath));
+        Check.Equal(before, File.ReadAllText(f.Install.ConfigPath!));
         Check.Equal(2, f.Tuner.Backups().Count);
     }),
     ("tune: refuses values outside a setting's choices, and read-only files", f =>
     {
-        var before = File.ReadAllText(f.Install.ConfigPath);
+        var before = File.ReadAllText(f.Install.ConfigPath!);
         Check.Throws<ArgumentException>(() => f.Tuner.Apply(new Dictionary<string, string> { ["tlod"] = "99" }));
-        File.SetAttributes(f.Install.ConfigPath, FileAttributes.ReadOnly);
+        File.SetAttributes(f.Install.ConfigPath!, FileAttributes.ReadOnly);
         Check.Throws<InvalidOperationException>(() => f.Tuner.Apply(new Dictionary<string, string> { ["tlod"] = "1.00" }));
-        File.SetAttributes(f.Install.ConfigPath, FileAttributes.Normal);
-        Check.Equal(before, File.ReadAllText(f.Install.ConfigPath));
+        File.SetAttributes(f.Install.ConfigPath!, FileAttributes.Normal);
+        Check.Equal(before, File.ReadAllText(f.Install.ConfigPath!));
     }),
 
     ("clean: suggests old shaders and nothing else", f =>
@@ -512,7 +544,7 @@ var tests = new (string Name, Action<Fixture> Run)[]
     ("clean: aircraft saves survive", f =>
     {
         f.Cleaner.Clean("wasm", CleanScope.All);
-        var wasm = Path.Combine(f.Install.DataDir, "WASM", "MSFS2024", "openjet-aircraft-a21n");
+        var wasm = Path.Combine(f.Install.DataDir!, "WASM", "MSFS2024", "openjet-aircraft-a21n");
         Check.False(File.Exists(Path.Combine(wasm, "systems.dll")));
         Check.True(File.Exists(Path.Combine(wasm, "work", "airframe-hours.ini")));
     }),

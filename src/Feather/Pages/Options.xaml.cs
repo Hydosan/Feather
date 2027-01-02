@@ -10,7 +10,7 @@ public partial class Options : UserControl
 {
     public Options() => InitializeComponent();
 
-    private void Config(object sender, RoutedEventArgs e) => ChooseConfig(this);
+    private void Community(object sender, RoutedEventArgs e) => ChooseCommunity(this);
     private void Library(object sender, RoutedEventArgs e) => ChooseLibrary(this);
     private void Downloads(object sender, RoutedEventArgs e) => ChooseDownloads(this);
 
@@ -31,6 +31,11 @@ public partial class Options : UserControl
             break;
         }
         return dialog.ShowDialog(Window.GetWindow(from)) == true ? dialog.FolderName : null;
+    }
+
+    public static void ChooseCommunity(DependencyObject from)
+    {
+        if (Folder(from, "Choose the Community folder of Flight Simulator 2024", App.Model.CommunityPath) is { } folder) _ = App.Model.UseCommunity(folder);
     }
 
     public static void ChooseLibrary(DependencyObject from)

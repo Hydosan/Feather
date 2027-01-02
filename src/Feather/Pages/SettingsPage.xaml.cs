@@ -59,7 +59,7 @@ public partial class SettingsPage : UserControl
 
     private void Done(object sender, RoutedEventArgs e) => _model.Sheet?.Result.TrySetResult(true);
 
-    private void Config(object sender, RoutedEventArgs e) => Options.ChooseConfig(this);
+    private void Community(object sender, RoutedEventArgs e) => Options.ChooseCommunity(this);
     private void Library(object sender, RoutedEventArgs e) => Options.ChooseLibrary(this);
     private void Downloads(object sender, RoutedEventArgs e) => Options.ChooseDownloads(this);
     private void OpenLibrary(object sender, RoutedEventArgs e) => _model.OpenFolder(_model.LibraryPath);

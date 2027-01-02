@@ -11,7 +11,11 @@ public partial class NoSim : UserControl
 {
     public NoSim() => InitializeComponent();
     private void Again(object sender, RoutedEventArgs e) => _ = App.Model.LookAgain();
-    private void Find(object sender, RoutedEventArgs e) => Options.ChooseConfig(this);
+    private void Find(object sender, RoutedEventArgs e)
+    {
+        if (App.Model.HasSim) Options.ChooseConfig(this);
+        else Options.ChooseCommunity(this);
+    }
 }
 
 /// <summary>Home: what you're about to fly with, what needs doing first, and the flight itself.</summary>

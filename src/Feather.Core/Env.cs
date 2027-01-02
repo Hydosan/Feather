@@ -57,24 +57,19 @@ public sealed partial record Env(string Roaming, string Local, string LocalLow, 
 
 public enum Edition { Steam, Store, Custom }
 
-public sealed record SimInstall(Edition Edition, string ConfigPath, string PackagesPath)
+/// <param name="ConfigPath">The sim's own settings file, or null when only its Community folder is known.</param>
+public sealed record SimInstall(Edition Edition, string? ConfigPath, string PackagesPath)
 {
-    public string DataDir => Path.GetDirectoryName(ConfigPath)!;
+    public string? DataDir => Path.GetDirectoryName(ConfigPath);
     public string Community => Path.Combine(PackagesPath, "Community");
     /// <summary>Only FS2024 reads this one. The older folder is shared with FS2020.</summary>
     public string Community2024 => Path.Combine(PackagesPath, "Community2024");
-
-    public string EditionName => Edition switch
-    {
-        Edition.Steam => "Steam",
-        Edition.Store => "Microsoft Store or Xbox app",
-        _ => "Chosen by you",
-    };
 }
 
 public static class Sim
 {
     public const string StorePackage = "Microsoft.Limitless_8wekyb3d8bbwe";
+    private const string OlderStorePackage = "Microsoft.FlightSimulator_8wekyb3d8bbwe";
     private const string SteamApp = "2537590";
 
     public static SimInstall Read(Edition edition, string configPath)
@@ -86,7 +81,42 @@ public static class Sim
     }
 
     /// <summary>Finds FS2024 installs, most recently used first.</summary>
-    public static List<SimInstall> Find(Env env, string? customConfig = null)
+    /// <param name="customConfig">A settings file the person pointed out. It comes first.</param>
+    /// <param name="packages">Where the Community folder is that the person chose. Mods go there, whatever the settings say.</param>
+    public static List<SimInstall> Find(Env env, string? customConfig = null, string? packages = null)
+    {
+        var found = FindByItself(env, customConfig);
+        if (packages is null || !Directory.Exists(packages)) return found;
+        // The sim keeps its settings beside the packages unless they were moved to another drive.
+        var near = Path.Combine(Path.GetDirectoryName(packages) ?? packages, "UserCfg.opt");
+        var chosen = found.FirstOrDefault(f => Paths.Same(f.PackagesPath, packages))
+            ?? (File.Exists(near) ? new SimInstall(Edition.Custom, near, packages) : null)
+            ?? (found.FirstOrDefault() is { } first ? first with { PackagesPath = packages } : new SimInstall(Edition.Custom, null, packages));
+        return [chosen, .. found.Where(f => f.ConfigPath != chosen.ConfigPath)];
+    }
+
+    /// <summary>The Packages folder that holds the Community folder someone picked. They may also pick a folder just around it, or a mod in it.</summary>
+    public static string PackagesAround(Env env, string picked)
+    {
+        picked = Path.TrimEndingDirectorySeparator(Path.GetFullPath(picked));
+        var packages = new[] { picked, Path.Combine(picked, "Packages"), Path.Combine(picked, "LocalCache", "Packages") }.FirstOrDefault(p => Directory.Exists(Path.Combine(p, "Community")));
+        for (var at = picked; at is not null && packages is null; at = Path.GetDirectoryName(at))
+            if (Path.GetFileName(at).ToLowerInvariant() is "community" or "community2024") packages = Path.GetDirectoryName(at);
+        if (packages is null) throw new InvalidDataException("There's no Community folder in there. Pick the folder named Community, inside the sim's Packages folder.");
+        // Both sims have a folder with this name, and a mod in the wrong one just doesn't show up.
+        var older = new[] { Path.Combine(env.Roaming, "Microsoft Flight Simulator", "UserCfg.opt"), Path.Combine(env.Local, "Packages", OlderStorePackage, "LocalCache", "UserCfg.opt") };
+        if (older.Any(config => PackagesIn(config) is { } theirs && Paths.Same(theirs, packages)) && !FindByItself(env, null).Any(f => Paths.Same(f.PackagesPath, packages)))
+            throw new InvalidDataException("That's the Community folder of FS2020. Pick the one FS2024 uses.");
+        return packages;
+    }
+
+    private static string? PackagesIn(string config)
+    {
+        try { return File.Exists(config) ? Read(Edition.Custom, config).PackagesPath : null; }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static List<SimInstall> FindByItself(Env env, string? customConfig)
     {
         var places = new List<(Edition Edition, string Path)>
         {
@@ -143,7 +173,7 @@ public static class Sim
     internal static ProcessStartInfo HowToStart(SimInstall install, bool quick, string? steam, Func<string> storeApp)
     {
         const string Quick = "-FastLaunch";
-        if (install.Edition == Edition.Store || Paths.Has(install.ConfigPath, StorePackage))
+        if (install.Edition == Edition.Store || Paths.Has(install.ConfigPath ?? install.PackagesPath, StorePackage) || install.ConfigPath is null && steam is null)
             return quick ? new ProcessStartInfo($@"shell:AppsFolder\{storeApp()}") { Arguments = Quick, UseShellExecute = true } : new ProcessStartInfo("explorer.exe", $@"shell:AppsFolder\{storeApp()}");
         return quick && File.Exists(steam) ? new ProcessStartInfo(steam) { ArgumentList = { "-applaunch", SteamApp, Quick } } : new ProcessStartInfo($"steam://rungameid/{SteamApp}") { UseShellExecute = true };
     }
@@ -160,8 +190,8 @@ public static class Sim
         places.Add((Path.Combine(env.Videos, "Captures"), true));
         places.Add((env.Pictures, true));
         places.Add((Path.Combine(env.Pictures, "Screenshots"), true));
-        if (install is not null)
-            foreach (var root in new[] { install.DataDir, Path.Combine(Path.GetDirectoryName(install.DataDir)!, "LocalState") })
+        if (install?.DataDir is { } data)
+            foreach (var root in new[] { data, Path.Combine(Path.GetDirectoryName(data)!, "LocalState") })
                 places.AddRange(new[] { "Screenshots", "Screenshot", "Photos", "PhotoMode" }.Select(name => (Path.Combine(root, name), false)));
         return [.. places.Where(p => Directory.Exists(p.Folder))
             .SelectMany(p => new DirectoryInfo(p.Folder).EnumerateFiles("*", new EnumerationOptions { IgnoreInaccessible = true })

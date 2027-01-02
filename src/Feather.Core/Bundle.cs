@@ -69,7 +69,7 @@ public sealed class Bundle
         }
         foreach (var (mod, name) in state.Pictures.ToList())
             if (!Paths.SafeName(name) || !IsPicture(name)) state.Pictures.Remove(mod);
-        (state.CustomConfig, state.LibraryPath, state.Elsewhere) = (here.CustomConfig, here.LibraryPath, here.Elsewhere);
+        (state.CustomConfig, state.PackagesPath, state.LibraryPath, state.Elsewhere) = (here.CustomConfig, here.PackagesPath, here.LibraryPath, here.Elsewhere);
         foreach (var (id, program) in state.Studios.ToList())
             if (!File.Exists(program)) state.Studios.Remove(id);
         if (!Directory.Exists(state.DownloadFolder)) state.DownloadFolder = here.DownloadFolder;

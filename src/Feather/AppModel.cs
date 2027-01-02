@@ -86,7 +86,8 @@ public sealed partial class AppModel : Observable
     public bool HasSim => _install is not null;
     public bool Loaded { get; private set => Set(ref field, value); }
     public string DataFolder => _env.Data;
-    public string SimSource => _install?.EditionName ?? "Not found on this PC";
+    /// <summary>The sim's graphics settings are at hand too. With only its Community folder known, mods work and these don't.</summary>
+    public bool HasSettings => _tuner is not null;
     public string CommunityPath => _install?.Community ?? "";
     public string LibraryPath => _library?.Root ?? "";
     public string GpuLine => Hardware.VramGB >= 1 ? $"{Hardware.Gpu} ({Hardware.VramGB:0} GB)" : Hardware.Gpu;
@@ -112,7 +113,7 @@ public sealed partial class AppModel : Observable
         step?.Invoke(0.2, "Looking for Flight Simulator");
         _env = env;
         _state = await Task.Run(() => State.Load(env));
-        var installs = await Task.Run(() => Sim.Find(env, _state.CustomConfig));
+        var installs = await Task.Run(() => Sim.Find(env, _state.CustomConfig, _state.PackagesPath));
         _install = installs.FirstOrDefault();
         _log = new Logbook(env);
         await Task.Run(_log.Load);
@@ -127,7 +128,7 @@ public sealed partial class AppModel : Observable
         _cleaner.Library = _library.Root;
         // Whatever was removed last time had its chance to come back.
         await Try(() => Locked(_library.ClearAside));
-        _tuner = _install is null ? null : new Tuner(env, _install);
+        _tuner = _install?.ConfigPath is null ? null : new Tuner(env, _install);
         _tools.Folder = Path.Combine(_library.Root, Library.ToolsFolder);
         Addons.Clear();
         Selected = null;
@@ -153,7 +154,8 @@ public sealed partial class AppModel : Observable
     public async Task LookAgain()
     {
         await Open(_real);
-        if (!HasSim) Say("Still no sign of it. Start the sim once, or choose its UserCfg.opt yourself.");
+        if (!HasSim) Say("Still no sign of it. Start the sim once, or choose its Community folder yourself.");
+        else if (!HasSettings) Say("Still no sign of its settings. Start the sim once, or choose UserCfg.opt yourself.");
     }
 
     public Task UseConfig(string path) => Try(async () =>
@@ -163,6 +165,23 @@ public sealed partial class AppModel : Observable
         state.CustomConfig = path;
         state.Save(_real);
         await Open(_real);
+    });
+
+    /// <summary>Mods go where the person says, and the sim's settings are looked for around it.</summary>
+    public Task UseCommunity(string folder) => Try(async () =>
+    {
+        var packages = await Task.Run(() => Sim.PackagesAround(_real, folder));
+        if (_state.LibraryPath is { } library && Paths.Inside(Path.Combine(packages, "Community"), library))
+            throw new IOException("Your Feather folder is inside that one. Move it out of Community first.");
+        var state = State.Load(_real);
+        // The folder the sim names itself needs no remembering, and is followed when it moves.
+        var own = await Task.Run(() => Sim.Find(_real, state.CustomConfig).FirstOrDefault());
+        state.PackagesPath = own is not null && Paths.Same(own.PackagesPath, packages) ? null : packages;
+        // The library's usual place follows the sim, so mods that are already in it hold it where it is.
+        if (Addons.Count > 0) state.LibraryPath ??= _library!.Root;
+        state.Save(_real);
+        await Open(_real);
+        if (Loaded) Say($"Mods now go in {CommunityPath}.");
     });
 
     public Task UseLibrary(string folder) => Try(async () =>
@@ -180,7 +199,7 @@ public sealed partial class AppModel : Observable
         Screen.Fly => FillHome(),
         Screen.Studios => FindStudios(),
         Screen.Clean => ScanCaches(),
-        Screen.Tune when HasSim => Try(() => { LoadTuning(); return Task.CompletedTask; }),
+        Screen.Tune when HasSettings => Try(() => { LoadTuning(); return Task.CompletedTask; }),
         _ => Task.CompletedTask,
     };
 
@@ -1041,7 +1060,12 @@ public sealed partial class AppModel : Observable
         }
     }
 
-    public string SimLine => HasSim ? SimSource : "Not on this PC yet. Feather looks again each time it starts.";
+    public string CommunityLine => HasSim ? CommunityPath : "Flight Simulator 2024 isn't on this PC yet. Feather looks again each time it starts.";
+    public string CommunityButton => HasSim ? "Change" : "Choose";
+    public string NoSimTitle => HasSim ? "The sim's settings aren't where they usually are" : "Flight Simulator 2024 isn't on this PC";
+    public string NoSimText => HasSim ? "Your mods work, but Feather needs the sim's settings file for graphics. Start the sim once, then look again, or choose the file named UserCfg.opt yourself."
+        : "Feather looked for the Steam, Microsoft Store and Xbox app versions. If you just installed it, start the sim once, then look again.";
+    public string NoSimButton => HasSim ? "Choose UserCfg.opt" : "Choose the Community folder";
     public bool NeedsSetup => !_state.IsSetUp;
 
     /// <summary>Saves the first-start choices. The folders are only made when the setup was finished, not skipped.</summary>
@@ -1073,7 +1097,12 @@ public sealed partial class AppModel : Observable
 
     private void LoadTuning()
     {
-        if (_tuner is null) return;
+        if (_tuner is null)
+        {
+            TuneItems.Clear();
+            TuneChanged();
+            return;
+        }
         var plan = _tuner.Plan(Hardware, _state.Goal);
         TuneItems.Clear();
         foreach (var row in plan.Rows.OrderByDescending(r => r.Changed))
@@ -1402,7 +1431,7 @@ public sealed partial class AppModel : Observable
         }
     }
 
-    public string SettingsText => SettingsToTune > 0 ? $"{Count(SettingsToTune, "change", "changes")} would suit your {Hardware.Gpu}"
+    public string SettingsText => HasSim && !HasSettings ? "The sim's settings file wasn't found" : SettingsToTune > 0 ? $"{Count(SettingsToTune, "change", "changes")} would suit your {Hardware.Gpu}"
         : _state.KeepOwnSettings ? "Using your own" : $"Tuned for your {Hardware.Gpu}";
 
     public string CacheText => OldShaders > 0 ? $"{Files.Size(OldShaders)} of old shader files" : "Nothing old to clear";
@@ -1416,7 +1445,7 @@ public sealed partial class AppModel : Observable
     private void RaiseChecks()
     {
         (Checks[0].IsDone, Checks[0].Text) = (ToRepair + Clashes + Damaged + Lacking == 0, AddonsText);
-        (Checks[1].IsDone, Checks[1].Text) = (SettingsToTune == 0, SettingsText);
+        (Checks[1].IsDone, Checks[1].Text) = (HasSettings && SettingsToTune == 0, SettingsText);
         (Checks[2].IsDone, Checks[2].Text) = (OldShaders == 0, CacheText);
         foreach (var name in new[] { nameof(Headline), nameof(NeedsReady), nameof(CanGo), nameof(CanSkip), nameof(GoLabel), nameof(IsIdle) }) Raise(name);
     }

@@ -39,17 +39,20 @@ public sealed class Cleaner(Env env, SimInstall? install, State state)
         if (Library is not null)
             yield return new("previous", "Earlier mod versions", "The version each of your mods had before its last update.",
                 "You can't go back to those versions any more. Your mods stay as they are.", false, false, [Path.Combine(Library, Feather.Core.Library.PreviousFolder)]);
+        if (install?.DataDir is { } data)
+        {
+            yield return new("rolling", "Rolling cache", "Scenery the sim has already streamed.",
+                "The sim streams it again as you fly, so your usual routes load slower at first.", false, true,
+                [Path.Combine(data, "ROLLINGCACHE.CCC")]);
+            yield return new("indexes", "Scenery indexes", "The sim's list of installed scenery.",
+                "The next start takes a few minutes longer.", false, true, [Path.Combine(data, "SceneryIndexes")]);
+            yield return new("wasm", "Compiled aircraft systems", "Aircraft code compiled for this PC. Saved aircraft data is kept.",
+                "Each complex aircraft takes longer to load the first time.", false, true,
+                [Path.Combine(data, "WASM"), Path.Combine(Path.GetDirectoryName(data)!, "LocalState", "WASM")],
+                // Aircraft keep their own saves, such as airframe hours and options, in "work".
+                path => Paths.Has(path, "work"));
+        }
         if (install is null) yield break;
-        yield return new("rolling", "Rolling cache", "Scenery the sim has already streamed.",
-            "The sim streams it again as you fly, so your usual routes load slower at first.", false, true,
-            [Path.Combine(install.DataDir, "ROLLINGCACHE.CCC")]);
-        yield return new("indexes", "Scenery indexes", "The sim's list of installed scenery.",
-            "The next start takes a few minutes longer.", false, true, [Path.Combine(install.DataDir, "SceneryIndexes")]);
-        yield return new("wasm", "Compiled aircraft systems", "Aircraft code compiled for this PC. Saved aircraft data is kept.",
-            "Each complex aircraft takes longer to load the first time.", false, true,
-            [Path.Combine(install.DataDir, "WASM"), Path.Combine(Path.GetDirectoryName(install.DataDir)!, "LocalState", "WASM")],
-            // Aircraft keep their own saves, such as airframe hours and options, in "work".
-            path => Paths.Has(path, "work"));
         yield return new("streamed", "Streamed aircraft and airports", "Content the sim downloaded while you flew.",
             "The sim downloads it again when you use it.", false, true, [Path.Combine(install.PackagesPath, "StreamedPackages")]);
     }

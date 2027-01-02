@@ -255,7 +255,7 @@
         <DataTemplate DataType="{x:Type app:SettingsSheet}"><pages:SettingsPage DataContext="{Binding Model}"/></DataTemplate>
 
         <DataTemplate DataType="{x:Type app:WelcomeSheet}">
-            <StackPanel Width="680" DataContext="{Binding Model}">
+            <StackPanel Width="760" DataContext="{Binding Model}">
                 <TextBlock Text="Set up Feather" Style="{StaticResource Heading}"/>
                 <TextBlock Text="These fit your PC already. Change what you like, or skip this. It's all in Settings too." Style="{StaticResource Quiet}" Margin="0,2,0,8"/>
                 <ScrollViewer MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ui:Stage}, Converter={StaticResource Less}, ConverterParameter=250}" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-16,0"><pages:Options Margin="0,0,16,0"/></ScrollViewer>

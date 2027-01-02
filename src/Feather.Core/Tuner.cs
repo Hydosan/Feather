@@ -27,6 +27,7 @@ public sealed record Backup(string File, DateTime At);
 /// </summary>
 public sealed class Tuner(Env env, SimInstall install)
 {
+    private readonly string _config = install.ConfigPath ?? throw new InvalidOperationException("Feather doesn't know where the sim keeps its settings.");
     private static readonly Choice[] Levels = [new("0", "Low"), new("1", "Medium"), new("2", "High"), new("3", "Ultra")];
     private static readonly Choice[] ThreeLevels = Levels[..3];
     private static readonly Choice[] LevelsOrOff = [new("-1", "Off"), .. ThreeLevels];
@@ -136,7 +137,7 @@ public sealed class Tuner(Env env, SimInstall install)
 
     public TunePlan Plan(Hardware hw, Goal goal)
     {
-        var cfg = UserCfg.Load(install.ConfigPath);
+        var cfg = UserCfg.Load(_config);
         var pick = Recommend(hw, goal);
         var rows = new List<TuneRow>();
         var missing = new List<Setting>();
@@ -152,7 +153,7 @@ public sealed class Tuner(Env env, SimInstall install)
     /// <summary>The value the sim uses now for every setting Feather knows.</summary>
     public Dictionary<string, string> Current()
     {
-        var cfg = UserCfg.Load(install.ConfigPath);
+        var cfg = UserCfg.Load(_config);
         return Catalog.Select(s => (s.Id, Value: cfg.Get(s.Path))).Where(s => s.Value is not null).ToDictionary(s => s.Id, s => s.Value!);
     }
 
@@ -168,10 +169,10 @@ public sealed class Tuner(Env env, SimInstall install)
     {
         if (!env.IsTest && Sim.IsRunning())
             throw new InvalidOperationException("Close the sim first. It overwrites its settings file when it exits.");
-        if (File.GetAttributes(install.ConfigPath).HasFlag(FileAttributes.ReadOnly))
+        if (File.GetAttributes(_config).HasFlag(FileAttributes.ReadOnly))
             throw new InvalidOperationException("Your UserCfg.opt is marked read-only, so nothing was changed. Clear that in its file properties, then try again.");
 
-        var cfg = UserCfg.Load(install.ConfigPath);
+        var cfg = UserCfg.Load(_config);
         foreach (var (id, value) in values)
         {
             var setting = Catalog.Single(s => s.Id == id);
@@ -183,7 +184,7 @@ public sealed class Tuner(Env env, SimInstall install)
         if (values.Keys.Any(k => k != "dlss")) cfg.Set("Graphics/Preset", "Custom");
 
         var backup = MakeBackup();
-        cfg.Save(install.ConfigPath);
+        cfg.Save(_config);
         return backup;
     }
 
@@ -194,7 +195,7 @@ public sealed class Tuner(Env env, SimInstall install)
         Directory.CreateDirectory(BackupDir);
         var now = DateTime.Now;
         var file = Path.Combine(BackupDir, $"UserCfg {now:yyyy-MM-dd HH-mm-ss-fff}.opt");
-        File.Copy(install.ConfigPath, file);
+        File.Copy(_config, file);
         return new Backup(file, now);
     }
 
@@ -209,7 +210,7 @@ public sealed class Tuner(Env env, SimInstall install)
             throw new InvalidOperationException("Close the sim first. It overwrites its settings file when it exits.");
         var cfg = UserCfg.Load(backup.File);
         MakeBackup();
-        cfg.Save(install.ConfigPath);
+        cfg.Save(_config);
     }
 
     public static bool SameValue(string a, string b) =>
